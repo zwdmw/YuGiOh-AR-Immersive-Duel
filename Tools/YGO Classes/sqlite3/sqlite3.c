@@ -23203,6 +23203,10 @@ static int posixFchown(int fd, uid_t uid, gid_t gid){
   return geteuid() ? 0 : fchown(fd,uid,gid);
 }
 
+static mode_t sqlite3Umask(mode_t mode){
+  return umask(mode);
+}
+
 /* Forward reference */
 static int openDirectory(const char*, int*);
 
@@ -23317,7 +23321,7 @@ static struct unix_syscall {
   { "fchown",       (sqlite3_syscall_ptr)posixFchown,     0 },
 #define osFchown    ((int(*)(int,uid_t,gid_t))aSyscall[20].pCurrent)
 
-  { "umask",        (sqlite3_syscall_ptr)umask,           0 },
+  { "umask",        (sqlite3_syscall_ptr)sqlite3Umask,    0 },
 #define osUmask     ((mode_t(*)(mode_t))aSyscall[21].pCurrent)
 
 }; /* End of the overrideable system calls */
