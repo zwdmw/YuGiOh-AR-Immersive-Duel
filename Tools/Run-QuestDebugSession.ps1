@@ -5,6 +5,7 @@ param(
     [string]$ApkPath = "D:\game\MDPro3-Quest\MDPro3-Quest-Development.apk",
     [int]$DurationSeconds = 180,
     [int]$ScreenshotIntervalSeconds = 20,
+    [string]$FixtureName = "baseline-opening",
     [string]$ViewPreset = "field",
     [string]$ViewOffset = "",
     [string]$ViewLookAt = "",
@@ -207,6 +208,7 @@ function Write-QuestDebugSessionReport {
         "Quest debug auto fixed opening hand",
         "Quest debug auto frame applied",
         "Quest debug auto action",
+        "Quest debug auto selection",
         "Quest duel log panel visible",
         "Quest location browser opened",
         "Quest extra deck cards",
@@ -272,6 +274,7 @@ if (!$NoCapture) { $flagTokens += "capture" }
 if (!$NoFrameView) { $flagTokens += "frameview" }
 if (!$NoAutoDuel) { $flagTokens += "autoduel" }
 if (!$NoAutoDuel -and !$NoAutoActions) { $flagTokens += "autoactions" }
+if (![string]::IsNullOrWhiteSpace($FixtureName)) { $flagTokens += "fixture=$FixtureName" }
 if (!$NoFrameView -and ![string]::IsNullOrWhiteSpace($ViewPreset)) { $flagTokens += "view=$ViewPreset" }
 if (!$NoFrameView -and ![string]::IsNullOrWhiteSpace($ViewOffset)) { $flagTokens += "offset=$ViewOffset" }
 if (!$NoFrameView -and ![string]::IsNullOrWhiteSpace($ViewLookAt)) { $flagTokens += "lookat=$ViewLookAt" }
@@ -403,6 +406,7 @@ if (Test-Path -LiteralPath $logcatPath -PathType Leaf) {
         "no card action",
         "auto solo",
         "auto action",
+        "auto selection",
         "auto frame",
         "auto room",
         "DuelStart",
@@ -438,6 +442,7 @@ if (Test-Path -LiteralPath $logcatPath -PathType Leaf) {
                 "no card action",
                 "auto solo",
                 "auto action",
+                "auto selection",
                 "auto frame",
                 "auto room",
                 "DuelStart",

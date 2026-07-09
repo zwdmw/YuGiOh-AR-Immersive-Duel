@@ -25,6 +25,7 @@ namespace MDPro3
         public static bool AutoEnterSolo { get; private set; }
         public static bool AutoDuelActions { get; private set; }
         public static bool AutoFrameDuelView { get; private set; }
+        public static string FixtureName { get; private set; } = "baseline-opening";
         public static string DebugViewPreset { get; private set; }
         public static Vector3 DebugViewOffset { get; private set; }
         public static bool HasDebugViewOffset { get; private set; }
@@ -85,6 +86,7 @@ namespace MDPro3
                 HasDebugViewLookAt ? DebugViewLookAt.ToString() : "<preset>",
                 HasDebugViewYaw ? DebugViewYawDegrees.ToString("F1", CultureInfo.InvariantCulture) : "<preset>",
                 HasDebugViewScale ? DebugViewScale.ToString("F2", CultureInfo.InvariantCulture) : "<preset>");
+            Debug.LogFormat("Quest debug fixture: {0}", FixtureName);
         }
 
         private static void ReadCommandLine()
@@ -330,6 +332,17 @@ namespace MDPro3
                 return true;
             }
 
+            if (TryGetAssignmentValue(token, "--quest-fixture=", out var fixture)
+                || TryGetAssignmentValue(token, "fixture=", out fixture)
+                || TryGetAssignmentValue(token, "questfixture=", out fixture)
+                || TryGetAssignmentValue(token, "quest_fixture=", out fixture))
+            {
+                Enabled = true;
+                EventLog = true;
+                FixtureName = NormalizeFixtureName(fixture);
+                return true;
+            }
+
             if (TryGetAssignmentValue(token, "--quest-view-offset=", out var offset)
                 || TryGetAssignmentValue(token, "offset=", out offset)
                 || TryGetAssignmentValue(token, "viewoffset=", out offset))
@@ -429,6 +442,14 @@ namespace MDPro3
             return string.IsNullOrWhiteSpace(value)
                 ? string.Empty
                 : value.Trim().TrimStart('/').ToLowerInvariant();
+        }
+
+        private static string NormalizeFixtureName(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return "baseline-opening";
+
+            return value.Trim().ToLowerInvariant();
         }
     }
 }

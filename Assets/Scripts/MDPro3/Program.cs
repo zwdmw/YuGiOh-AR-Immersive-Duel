@@ -83,13 +83,29 @@ namespace MDPro3
         public const string yrpExpansion = ".yrp";
         public const string yrp3dExpansion = ".yrp3d";
         private const string QuestDebugAutoDeckName = "QuestDebugAuto";
-        private static readonly int[] QuestDebugAutoOpeningHandCodes =
+        private static readonly int[] QuestDebugBaselineOpeningHandCodes =
         {
             7084129,
             43722862,
             89739383,
             47222536,
             48680970
+        };
+        private static readonly int[] QuestDebugMagicianBeastOpeningHandCodes =
+        {
+            100397,
+            100398,
+            100399,
+            100400,
+            100401
+        };
+        private static readonly int[] QuestDebugFusionOpeningHandCodes =
+        {
+            24094653,
+            100397,
+            100398,
+            100399,
+            100400
         };
         #endregion
 
@@ -366,7 +382,8 @@ namespace MDPro3
                 solo.inputDraw.text = "1";
 
             Debug.LogFormat(
-                "Quest debug auto solo setup: deck={0}, previousDeck={1}, deckReady={2}, lockHand={3}, noCheck={4}, noShuffle={5}, hand={6}, draw={7}.",
+                "Quest debug auto solo setup: fixture={0}, deck={1}, previousDeck={2}, deckReady={3}, lockHand={4}, noCheck={5}, noShuffle={6}, hand={7}, draw={8}.",
+                GetQuestDebugFixtureName(),
                 QuestDebugAutoDeckName,
                 string.IsNullOrEmpty(previousDeckName) ? "<empty>" : previousDeckName,
                 deckReady,
@@ -466,7 +483,7 @@ namespace MDPro3
         private static string BuildQuestDebugOpeningHandLog()
         {
             var parts = new List<string>();
-            foreach (var code in QuestDebugAutoOpeningHandCodes)
+            foreach (var code in GetQuestDebugAutoOpeningHandCodes())
             {
                 var card = CardsManager.Get(code, true);
                 var name = card == null || string.IsNullOrWhiteSpace(card.Name) ? code.ToString() : card.Name;
@@ -477,6 +494,31 @@ namespace MDPro3
 
         private static string BuildQuestDebugAutoDeckYdk()
         {
+            var fixture = GetQuestDebugFixtureName();
+            if (IsQuestDebugFixture(fixture, "link-life-forest", "link", "extra-link"))
+            {
+                return BuildQuestDebugFixtureDeckYdk(
+                    "link-life-forest",
+                    GetQuestDebugAutoOpeningHandCodes(),
+                    new[] { 100083, 100352, 99993, 100047, 99992, 99995, 100022, 100048, 100049, 100105, 100248, 100375, 100381, 77239970, 77239971 });
+            }
+
+            if (IsQuestDebugFixture(fixture, "xyz-deep-spirit", "xyz", "extra-xyz"))
+            {
+                return BuildQuestDebugFixtureDeckYdk(
+                    "xyz-deep-spirit",
+                    GetQuestDebugAutoOpeningHandCodes(),
+                    new[] { 100352, 100083, 99993, 100047, 100375, 100381, 99992, 99995, 100022, 100048, 100049, 100105, 100248, 77239970, 77239971 });
+            }
+
+            if (IsQuestDebugFixture(fixture, "fusion-white-hole", "fusion", "extra-fusion"))
+            {
+                return BuildQuestDebugFixtureDeckYdk(
+                    "fusion-white-hole",
+                    GetQuestDebugAutoOpeningHandCodes(),
+                    new[] { 99993, 100083, 100352, 100047, 99992, 99995, 100022, 100048, 100049, 100105, 100248, 100375, 100381, 77239970, 77239971 });
+            }
+
             return string.Join(
                 Environment.NewLine,
                 new[]
@@ -557,6 +599,118 @@ namespace MDPro3
                     "#mate",
                     "#1000001"
                 }) + Environment.NewLine;
+        }
+
+        private static int[] GetQuestDebugAutoOpeningHandCodes()
+        {
+            var fixture = GetQuestDebugFixtureName();
+            if (IsQuestDebugFixture(fixture, "fusion-white-hole", "fusion", "extra-fusion"))
+                return QuestDebugFusionOpeningHandCodes;
+            if (IsQuestDebugFixture(fixture, "link-life-forest", "link", "extra-link", "xyz-deep-spirit", "xyz", "extra-xyz"))
+                return QuestDebugMagicianBeastOpeningHandCodes;
+            return QuestDebugBaselineOpeningHandCodes;
+        }
+
+        private static string BuildQuestDebugFixtureDeckYdk(string label, int[] openingHand, int[] extraDeck)
+        {
+            var main = new List<int>();
+            if (openingHand != null)
+                main.AddRange(openingHand);
+
+            var filler = new[]
+            {
+                100402,
+                100403,
+                100404,
+                100405,
+                100406,
+                99991,
+                100052,
+                100078,
+                100084,
+                100109,
+                100291,
+                100329,
+                100397,
+                100398,
+                100399,
+                100400,
+                100401,
+                89739383,
+                24094653,
+                46986414,
+                30603688,
+                71007216,
+                70117860,
+                14824019,
+                23434538,
+                14558127,
+                1784686,
+                2314238,
+                23314220,
+                70368879,
+                41735184,
+                73616671,
+                67775894,
+                7922915,
+                40605147,
+                83764718
+            };
+
+            var index = 0;
+            while (main.Count < 40)
+            {
+                main.Add(filler[index % filler.Length]);
+                index += 1;
+            }
+
+            var lines = new List<string>();
+            lines.Add("#created by MDPro3 Quest debug automation");
+            lines.Add("#fixture " + label);
+            lines.Add("#main");
+            foreach (var code in main)
+                lines.Add(code.ToString());
+            lines.Add("#extra");
+            foreach (var code in extraDeck)
+                lines.Add(code.ToString());
+            lines.Add("!side");
+            lines.Add("#pickup");
+            lines.Add("#0");
+            lines.Add("#0");
+            lines.Add("#0");
+            lines.Add("#case");
+            lines.Add("#1080001");
+            lines.Add("#protector");
+            lines.Add("#1070001");
+            lines.Add("#field");
+            lines.Add("#1090001");
+            lines.Add("#grave");
+            lines.Add("#1100001");
+            lines.Add("#stand");
+            lines.Add("#1110001");
+            lines.Add("#mate");
+            lines.Add("#1000001");
+            return string.Join(Environment.NewLine, lines.ToArray()) + Environment.NewLine;
+        }
+
+        private static string GetQuestDebugFixtureName()
+        {
+            QuestRuntimeDebugSettings.Initialize();
+            return string.IsNullOrWhiteSpace(QuestRuntimeDebugSettings.FixtureName)
+                ? "baseline-opening"
+                : QuestRuntimeDebugSettings.FixtureName;
+        }
+
+        private static bool IsQuestDebugFixture(string fixture, params string[] names)
+        {
+            if (string.IsNullOrWhiteSpace(fixture) || names == null)
+                return false;
+
+            foreach (var name in names)
+                if (!string.IsNullOrWhiteSpace(name)
+                    && string.Equals(fixture, name, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
         }
         public void InitializeForDataChange()
         {

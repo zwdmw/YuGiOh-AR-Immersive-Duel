@@ -515,6 +515,12 @@ namespace MDPro3
         private const float HandAccentBaseWidth = CardWidth * 0.82f;
         private const float HandAccentBaseDepth = 0.18f;
         private const float HandAccentZ = -CardHeight * 0.49f;
+        private const float ExtraActionCardY = 7.2f;
+        private const float ExtraActionCardSpacing = 5.85f;
+        private const float ExtraActionCardLift = 0.46f;
+        private const float ExtraActionButtonScale = 0.55f;
+        private const float ExtraActionButtonWidth = 5.2f;
+        private const float ExtraActionButtonHeight = 1.28f;
         private const float PileCardY = 0.5f;
         private const float PortraitHeight = 26f;
         private const float PortraitMaxWidth = 18f;
@@ -3335,9 +3341,22 @@ namespace MDPro3
             if ((location & (uint)CardLocation.Deck) > 0)
                 return false;
             if ((location & (uint)CardLocation.Extra) > 0)
-                return false;
+                return IsQuestVisibleExtraActionCard(card);
 
             return (location & (uint)(CardLocation.Hand | CardLocation.Onfield | CardLocation.Grave | CardLocation.Removed | CardLocation.Overlay)) > 0;
+        }
+
+        private static bool IsQuestVisibleExtraActionCard(GameCard card)
+        {
+            if (card == null || card.p == null || card.buttons == null || card.buttons.Count == 0)
+                return false;
+            if (card.p.controller != 0)
+                return false;
+
+            foreach (var button in card.buttons)
+                if (IsQuestSummonAction(button.type))
+                    return true;
+            return false;
         }
 
         private QuestCardProxy EnsureCardProxy(GameCard card)
@@ -3393,6 +3412,7 @@ namespace MDPro3
             UpdatePortraitProxy(proxy, card);
             UpdateInteractionHintProxy(proxy, card, interactionState);
             UpdateHandAccentProxy(proxy, card, interactionState);
+            UpdateExtraActionButtonProxy(proxy, card);
             UpdatePowerLabel(proxy, card);
         }
 
@@ -3406,7 +3426,7 @@ namespace MDPro3
             var hovered = card == hoveredCard;
             var source = selectionSourceCard == card && Time.unscaledTime <= selectionSourceValidUntil;
             SetInteractionObject(proxy.Highlight, hovered || source, source ? 0.34f : 0.18f, source ? 0.12f : 0.06f);
-            SetActionMarkerObject(proxy.ActionHighlight, actionable);
+            SetActionMarkerObject(proxy.ActionHighlight, actionable, IsQuestVisibleExtraActionCard(card));
             SetTargetMarkerObject(proxy.TargetHighlight, selectable);
 
             if (proxy.InteractionLabelRoot == null || proxy.InteractionLabelText == null)
@@ -3482,6 +3502,81 @@ namespace MDPro3
             return "\u53ef\u64cd\u4f5c";
         }
 
+        private void UpdateExtraActionButtonProxy(QuestCardProxy proxy, GameCard card)
+        {
+            if (proxy == null || card == null || card.p == null || proxy.ExtraActionButtonRoot == null)
+                return;
+
+            var button = GetPrimaryQuestExtraSummonButton(card);
+            var show = IsQuestVisibleExtraActionCard(card) && button.HasValue;
+            if (proxy.ExtraActionButtonRoot.activeSelf != show)
+                proxy.ExtraActionButtonRoot.SetActive(show);
+            if (!show)
+            {
+                if (proxy.ExtraActionButtonHit != null)
+                {
+                    proxy.ExtraActionButtonHit.Card = null;
+                    proxy.ExtraActionButtonHit.ButtonType = 0;
+                    proxy.ExtraActionButtonHit.Response = null;
+                }
+                return;
+            }
+
+            var info = button.Value;
+            if (proxy.ExtraActionButtonHit != null)
+            {
+                proxy.ExtraActionButtonHit.Card = card;
+                proxy.ExtraActionButtonHit.ButtonType = info.type;
+                proxy.ExtraActionButtonHit.Response = info.response;
+            }
+            if (proxy.ExtraActionButtonText != null)
+                proxy.ExtraActionButtonText.text = ResolveQuestExtraActionButtonLabel(info.type);
+
+            var pulse = (Mathf.Sin(Time.unscaledTime * 5.2f + (card.md5 % 11) * 0.37f) + 1f) * 0.5f;
+            proxy.ExtraActionButtonRoot.transform.localPosition = new Vector3(0f, CardThickness + 0.082f, -CardHeight * 0.18f);
+            proxy.ExtraActionButtonRoot.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            proxy.ExtraActionButtonRoot.transform.localScale = Vector3.one * (ExtraActionButtonScale + pulse * 0.035f);
+        }
+
+        private static GameCard.DuelButtonInfo? GetPrimaryQuestExtraSummonButton(GameCard card)
+        {
+            if (card == null || card.buttons == null || card.buttons.Count == 0)
+                return null;
+
+            GameCard.DuelButtonInfo? fallback = null;
+            foreach (var button in card.buttons)
+            {
+                if (!IsQuestSummonAction(button.type))
+                    continue;
+                if (button.type == MDPro3.UI.ButtonType.SpSummon)
+                    return button;
+                if (!fallback.HasValue)
+                    fallback = button;
+            }
+
+            return fallback;
+        }
+
+        private static bool IsQuestSummonAction(MDPro3.UI.ButtonType type)
+        {
+            return type == MDPro3.UI.ButtonType.Summon
+                || type == MDPro3.UI.ButtonType.SpSummon
+                || type == MDPro3.UI.ButtonType.PenSummon;
+        }
+
+        private static string ResolveQuestExtraActionButtonLabel(MDPro3.UI.ButtonType type)
+        {
+            switch (type)
+            {
+                case MDPro3.UI.ButtonType.Summon:
+                    return "\u53ec\u5524";
+                case MDPro3.UI.ButtonType.PenSummon:
+                    return "\u7075\u6446";
+                default:
+                    return "\u7279\u53ec";
+            }
+        }
+
         private void UpdateHandAccentProxy(QuestCardProxy proxy, GameCard card, QuestCardInteractionState state)
         {
             if (proxy == null || card == null || card.p == null)
@@ -3555,7 +3650,7 @@ namespace MDPro3
             target.transform.localScale = new Vector3(CardWidth * 0.84f + expand, 0.012f, 0.20f + pulse * 0.045f);
         }
 
-        private static void SetActionMarkerObject(GameObject target, bool active)
+        private static void SetActionMarkerObject(GameObject target, bool active, bool edgeOnly)
         {
             if (target == null)
                 return;
@@ -3566,6 +3661,16 @@ namespace MDPro3
                 return;
 
             var pulse = (Mathf.Sin(Time.unscaledTime * 5.5f) + 1f) * 0.5f;
+            if (edgeOnly)
+            {
+                target.transform.localPosition = new Vector3(0f, CardThickness + 0.003f, 0f);
+                target.transform.localScale = new Vector3(
+                    CardWidth + 0.55f + pulse * 0.18f,
+                    0.010f,
+                    CardHeight + 0.55f + pulse * 0.18f);
+                return;
+            }
+
             target.transform.localPosition = new Vector3(0f, CardThickness + 0.022f, ActionMarkerZ);
             target.transform.localScale = new Vector3(
                 ActionMarkerBaseWidth + pulse * 0.18f,
@@ -3615,6 +3720,8 @@ namespace MDPro3
                 return false;
             if (card.buttons == null || card.buttons.Count == 0)
                 return false;
+            if (IsQuestVisibleExtraActionCard(card))
+                return true;
             if ((card.p.location & (uint)(CardLocation.Hand | CardLocation.Onfield | CardLocation.Grave | CardLocation.Removed)) == 0)
                 return false;
             return true;
@@ -3899,6 +4006,9 @@ namespace MDPro3
 
         private static Vector3 ResolveQuestCardLocalPosition(GameCard card)
         {
+            if (IsQuestVisibleExtraActionCard(card))
+                return ResolveQuestExtraActionCardLocalPosition(card);
+
             var position = ScaleQuestBoardPosition(GameCard.GetCardPosition(card.p, card, card.overlayParent));
             if ((card.p.location & (uint)CardLocation.Hand) > 0)
             {
@@ -3921,8 +4031,30 @@ namespace MDPro3
             return position;
         }
 
+        private static Vector3 ResolveQuestExtraActionCardLocalPosition(GameCard card)
+        {
+            var gps = new GPS
+            {
+                controller = 0,
+                location = (uint)CardLocation.Extra,
+                sequence = 0,
+                position = (int)CardPosition.FaceUpAttack
+            };
+            var position = ScaleQuestBoardPosition(GameCard.GetCardPosition(gps));
+            var index = ResolveQuestExtraActionCardIndex(card);
+            var count = ResolveQuestExtraActionCardCount();
+            var offset = index - (count - 1) * 0.5f;
+            position.x += offset * ExtraActionCardSpacing;
+            position.z += 7.4f;
+            position.y = ExtraActionCardY + Mathf.Clamp(index, 0, 8) * 0.05f;
+            return position;
+        }
+
         private static Quaternion ResolveQuestCardLocalRotation(GameCard card)
         {
+            if (IsQuestVisibleExtraActionCard(card))
+                return Quaternion.identity;
+
             var euler = GameCard.GetCardRotation(card.p, card.GetData().Id);
             if ((card.p.location & (uint)CardLocation.Hand) > 0)
             {
@@ -3950,6 +4082,16 @@ namespace MDPro3
         private static Vector3 ResolveQuestCardLocalScale(GameCard card, QuestCardInteractionState state, bool hovered)
         {
             var scale = GameCard.GetCardScale(card.p);
+            if (IsQuestVisibleExtraActionCard(card))
+            {
+                var extraScale = 1.06f;
+                if (state != QuestCardInteractionState.None)
+                    extraScale += 0.045f;
+                if (hovered)
+                    extraScale += 0.065f;
+                return scale * extraScale;
+            }
+
             if ((card.p.location & (uint)CardLocation.Hand) == 0)
                 return scale;
 
@@ -4028,11 +4170,48 @@ namespace MDPro3
             }
         }
 
+        private static int ResolveQuestExtraActionCardIndex(GameCard card)
+        {
+            if (card == null)
+                return 0;
+
+            var index = 0;
+            var core = Program.instance == null ? null : Program.instance.ocgcore;
+            if (core == null || core.cards == null)
+                return Mathf.Clamp((int)(card.p == null ? 0 : card.p.sequence), 0, 8);
+
+            foreach (var candidate in core.cards)
+            {
+                if (!IsQuestVisibleExtraActionCard(candidate))
+                    continue;
+                if (candidate == card)
+                    return index;
+                index += 1;
+            }
+
+            return Mathf.Clamp((int)(card.p == null ? 0 : card.p.sequence), 0, 8);
+        }
+
+        private static int ResolveQuestExtraActionCardCount()
+        {
+            var count = 0;
+            var core = Program.instance == null ? null : Program.instance.ocgcore;
+            if (core == null || core.cards == null)
+                return 1;
+
+            foreach (var candidate in core.cards)
+                if (IsQuestVisibleExtraActionCard(candidate))
+                    count += 1;
+            return Mathf.Max(1, count);
+        }
+
         private static bool ShouldShowKnownFace(GameCard card)
         {
             if (card == null || card.p == null || card.GetData() == null || card.GetData().Id <= 0)
                 return false;
 
+            if (IsQuestVisibleExtraActionCard(card))
+                return true;
             if ((card.p.position & (uint)CardPosition.FaceUp) > 0)
                 return true;
             if (card.p.controller == 0 && (card.p.location & (uint)CardLocation.Hand) > 0)
@@ -4200,6 +4379,7 @@ namespace MDPro3
             ReleaseProxyTextMaterial(proxy.PowerLabelAttackTextMaterial);
             ReleaseProxyTextMaterial(proxy.PowerLabelDefenseTextMaterial);
             ReleaseProxyTextMaterial(proxy.InteractionLabelTextMaterial);
+            ReleaseProxyTextMaterial(proxy.ExtraActionButtonTextMaterial);
             proxy.LoadingFaceCode = 0;
             proxy.LoadingPortraitCode = 0;
 
@@ -5016,16 +5196,20 @@ namespace MDPro3
             public GameObject Portrait;
             public GameObject PowerLabelRoot;
             public GameObject InteractionLabelRoot;
+            public GameObject ExtraActionButtonRoot;
             public MeshRenderer FrontRenderer;
             public MeshRenderer PortraitRenderer;
             public TextMeshPro PowerLabelHeaderText;
             public TextMeshPro PowerLabelAttackText;
             public TextMeshPro PowerLabelDefenseText;
             public TextMeshPro InteractionLabelText;
+            public TextMeshPro ExtraActionButtonText;
             public Material PowerLabelHeaderTextMaterial;
             public Material PowerLabelAttackTextMaterial;
             public Material PowerLabelDefenseTextMaterial;
             public Material InteractionLabelTextMaterial;
+            public Material ExtraActionButtonTextMaterial;
+            public QuestExtraActionButtonHit ExtraActionButtonHit;
             public QuestCardProxyHit Hit;
             public GameCard Card;
             public int LoadedFaceCode;
@@ -5069,10 +5253,13 @@ namespace MDPro3
                 var portrait = CreatePortraitQuad("QuestCardProxyPortrait", root.transform, faceMaterial);
                 var powerLabel = CreatePowerLabel(root.transform, powerLabelBackplateMaterial, handAccentMaterial);
                 var interactionLabel = CreateInteractionLabel(root.transform);
+                var extraActionButton = CreateExtraActionButton(root.transform, handAccentMaterial);
                 var powerLabelHeaderText = FindTextByName(powerLabel, "QuestCardProxyPowerHeaderText");
                 var powerLabelAttackText = FindTextByName(powerLabel, "QuestCardProxyPowerAttackText");
                 var powerLabelDefenseText = FindTextByName(powerLabel, "QuestCardProxyPowerDefenseText");
                 var interactionLabelText = interactionLabel.GetComponentInChildren<TextMeshPro>(true);
+                var extraActionButtonText = extraActionButton.GetComponentInChildren<TextMeshPro>(true);
+                var extraActionButtonHit = extraActionButton.GetComponent<QuestExtraActionButtonHit>();
                 var highlight = CreateHighlightCube("QuestCardProxySelectionHighlight", root.transform, CardThickness + 0.018f, highlightMaterial);
                 var actionHighlight = CreateHighlightCube("QuestCardProxyPlayableHighlight", root.transform, CardThickness + 0.020f, actionHighlightMaterial);
                 var targetHighlight = CreateHighlightCube("QuestCardProxyTargetHighlight", root.transform, CardThickness + 0.024f, targetHighlightMaterial);
@@ -5091,16 +5278,20 @@ namespace MDPro3
                     Portrait = portrait,
                     PowerLabelRoot = powerLabel,
                     InteractionLabelRoot = interactionLabel,
+                    ExtraActionButtonRoot = extraActionButton,
                     FrontRenderer = front.GetComponent<MeshRenderer>(),
                     PortraitRenderer = portrait.GetComponent<MeshRenderer>(),
                     PowerLabelHeaderText = powerLabelHeaderText,
                     PowerLabelAttackText = powerLabelAttackText,
                     PowerLabelDefenseText = powerLabelDefenseText,
                     InteractionLabelText = interactionLabelText,
+                    ExtraActionButtonText = extraActionButtonText,
                     PowerLabelHeaderTextMaterial = GetOwnedTextMaterial(powerLabelHeaderText),
                     PowerLabelAttackTextMaterial = GetOwnedTextMaterial(powerLabelAttackText),
                     PowerLabelDefenseTextMaterial = GetOwnedTextMaterial(powerLabelDefenseText),
                     InteractionLabelTextMaterial = GetOwnedTextMaterial(interactionLabelText),
+                    ExtraActionButtonTextMaterial = GetOwnedTextMaterial(extraActionButtonText),
+                    ExtraActionButtonHit = extraActionButtonHit,
                     Hit = hit,
                     Card = card
                 };
@@ -5213,6 +5404,58 @@ namespace MDPro3
 
                 labelRoot.SetActive(false);
                 return labelRoot;
+            }
+
+            private static GameObject CreateExtraActionButton(Transform parent, Material accentMaterial)
+            {
+                var buttonRoot = new GameObject("QuestExtraActionButton");
+                SetQuestOverlayLayer(buttonRoot);
+                buttonRoot.transform.SetParent(parent, false);
+                buttonRoot.transform.localPosition = new Vector3(0f, CardThickness + 0.082f, -CardHeight * 0.18f);
+                buttonRoot.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+                buttonRoot.transform.localScale = Vector3.one * ExtraActionButtonScale;
+
+                var hit = buttonRoot.AddComponent<QuestExtraActionButtonHit>();
+                var collider = buttonRoot.AddComponent<BoxCollider>();
+                collider.size = new Vector3(ExtraActionButtonWidth, ExtraActionButtonHeight, 0.20f);
+                collider.center = Vector3.zero;
+
+                var backplate = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                backplate.name = "QuestExtraActionButtonBackplate";
+                SetQuestOverlayLayer(backplate);
+                UnityEngine.Object.Destroy(backplate.GetComponent<Collider>());
+                backplate.transform.SetParent(buttonRoot.transform, false);
+                backplate.transform.localPosition = new Vector3(0f, 0f, 0.025f);
+                backplate.transform.localRotation = Quaternion.identity;
+                backplate.transform.localScale = new Vector3(ExtraActionButtonWidth, ExtraActionButtonHeight, 1f);
+                ConfigureRenderer(backplate.GetComponent<MeshRenderer>(), accentMaterial);
+                var renderer = backplate.GetComponent<MeshRenderer>();
+                if (renderer != null)
+                    renderer.sortingOrder = 132;
+
+                var textObject = new GameObject("QuestExtraActionButtonText");
+                SetQuestOverlayLayer(textObject);
+                textObject.transform.SetParent(buttonRoot.transform, false);
+                textObject.transform.localPosition = new Vector3(0f, 0f, 0.052f);
+                textObject.transform.localRotation = Quaternion.identity;
+                textObject.transform.localScale = Vector3.one;
+
+                var text = textObject.AddComponent<TextMeshPro>();
+                text.alignment = TextAlignmentOptions.Center;
+                text.fontSize = 1.55f;
+                text.fontStyle = FontStyles.Bold;
+                text.richText = false;
+                text.enableWordWrapping = false;
+                text.overflowMode = TextOverflowModes.Overflow;
+                text.text = "\u7279\u53ec";
+                text.color = Color.white;
+                text.outlineWidth = 0.24f;
+                text.outlineColor = new Color(0f, 0f, 0f, 0.92f);
+                text.rectTransform.sizeDelta = new Vector2(ExtraActionButtonWidth, ExtraActionButtonHeight);
+                ConfigureTextOverlay(text, 134);
+
+                buttonRoot.SetActive(false);
+                return buttonRoot;
             }
 
             private static TextMeshPro CreatePowerText(
@@ -5433,6 +5676,13 @@ namespace MDPro3
     public sealed class QuestCardProxyHit : MonoBehaviour
     {
         public GameCard Card;
+    }
+
+    public sealed class QuestExtraActionButtonHit : MonoBehaviour
+    {
+        public GameCard Card;
+        public List<int> Response;
+        public MDPro3.UI.ButtonType ButtonType;
     }
 
     public sealed class QuestPileProxyHit : MonoBehaviour

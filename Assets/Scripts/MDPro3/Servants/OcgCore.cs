@@ -5954,6 +5954,8 @@ namespace MDPro3
                     player = LocalPlayer(r.ReadByte());
                     code = r.ReadInt32();
                     int positions = r.ReadByte();
+                    if (TryAutoSelectPositionForQuestDebug(positions))
+                        break;
                     var op1 = 0x1;
                     var op2 = 0x4;
                     if (positions == 0x1 || positions == 0x2 || positions == 0x4 || positions == 0x8)
@@ -7349,6 +7351,47 @@ namespace MDPro3
             hintObj.SetActive(false);
         }
 
+        private bool TryAutoSelectPositionForQuestDebug(int positions)
+        {
+            if (!QuestRuntimeDebugSettings.AutoDuelActions || !IsQuestDebugAdvancedFixtureForOcgCore())
+                return false;
+
+            var response = 0;
+            if ((positions & 0x1) > 0)
+                response = 0x1;
+            else if ((positions & 0x4) > 0)
+                response = 0x4;
+            else if ((positions & 0x8) > 0)
+                response = 0x8;
+            else if ((positions & 0x2) > 0)
+                response = 0x2;
+            else
+                response = positions;
+
+            var message = currentMessage;
+            var binaryMaster = new BinaryMaster();
+            binaryMaster.writer.Write(response);
+            SendReturn(binaryMaster.Get());
+            if (QuestRuntimeDebugSettings.EventLog || QuestRuntimeDebugSettings.VerboseDiagnostics)
+            {
+                Debug.LogFormat(
+                    "Quest duel response sent: message={0}, phase={1}, kind=quest-auto-position, response={2}, selected=position:{3}, actions=position, targets=none",
+                    message,
+                    phase,
+                    response,
+                    response);
+            }
+            return true;
+        }
+
+        private static bool IsQuestDebugAdvancedFixtureForOcgCore()
+        {
+            var fixture = QuestRuntimeDebugSettings.FixtureName;
+            return !string.IsNullOrWhiteSpace(fixture)
+                && !string.Equals(fixture, "baseline-opening", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fixture, "baseline", StringComparison.OrdinalIgnoreCase);
+        }
+
         public void FieldSelectedSend()
         {
             var selected = new List<GameCard>();
@@ -7377,7 +7420,49 @@ namespace MDPro3
                 foreach (var card in selected)
                     binaryMaster.writer.Write((byte)card.selectPtr);
             }
+            var message = currentMessage;
+            var selectedSummary = BuildFieldSelectionDebugSummary(selected);
             SendReturn(binaryMaster.Get());
+            if (QuestRuntimeDebugSettings.EventLog || QuestRuntimeDebugSettings.VerboseDiagnostics)
+            {
+                Debug.LogFormat(
+                    "Quest duel response sent: message={0}, phase={1}, kind=field-select, response={2}:{3}, selected={4}, actions=field, targets=field",
+                    message,
+                    phase,
+                    message,
+                    selected.Count,
+                    selectedSummary);
+            }
+        }
+
+
+        private static string BuildFieldSelectionDebugSummary(List<GameCard> selected)
+        {
+            if (selected == null || selected.Count == 0)
+                return "none";
+
+            var builder = new StringBuilder(160);
+            var count = 0;
+            foreach (var card in selected)
+            {
+                if (card == null)
+                    continue;
+                if (count > 0)
+                    builder.Append('|');
+                var data = card.GetData();
+                builder.Append(data == null ? 0 : data.Id);
+                if (card.p != null)
+                    builder.Append('@').Append(card.p.location).Append(':').Append(card.p.sequence).Append('/').Append(card.p.controller);
+                builder.Append('#').Append(card.selectPtr);
+                count += 1;
+                if (count >= 12 && selected.Count > count)
+                {
+                    builder.Append("|...");
+                    break;
+                }
+            }
+
+            return count == 0 ? "none" : builder.ToString();
         }
 
         public void FieldSelectedCancel()

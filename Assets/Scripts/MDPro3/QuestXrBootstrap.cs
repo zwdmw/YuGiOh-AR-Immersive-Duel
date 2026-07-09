@@ -90,13 +90,22 @@ namespace MDPro3
         private const float QuestNoActionNoticeCooldown = 0.55f;
         private const float QuestDebugAutoActionStableDelay = 1.15f;
         private const float QuestDebugAutoActionRetryDelay = 3.5f;
-        private const int QuestDebugAutoActionMaxPerDuel = 2;
+        private const int QuestDebugAutoActionMaxPerDuelDefault = 2;
+        private const int QuestDebugAutoActionMaxPerFixtureDuel = 10;
         private static readonly MDPro3.UI.ButtonType[] QuestDebugAutoIdleActionPriority =
         {
             MDPro3.UI.ButtonType.Summon,
             MDPro3.UI.ButtonType.SpSummon,
             MDPro3.UI.ButtonType.SetMonster,
             MDPro3.UI.ButtonType.SetSpell
+        };
+        private static readonly MDPro3.UI.ButtonType[] QuestDebugAutoFusionActionPriority =
+        {
+            MDPro3.UI.ButtonType.Activate
+        };
+        private static readonly MDPro3.UI.ButtonType[] QuestDebugAutoExtraSummonActionPriority =
+        {
+            MDPro3.UI.ButtonType.SpSummon
         };
         private const int FallbackGridLineCount = 33;
         private const float FallbackGridSpacing = 10f;
@@ -325,8 +334,10 @@ namespace MDPro3
         private GameObject lastLoggedQuestClickedUi;
         private GameCard questPressedCard;
         private GameCard questInfoHoverCard;
+        private QuestExtraActionButtonHit questPressedExtraActionButton;
         private QuestPileProxyHit questPressedPile;
         private bool questDirectCardClickEligible;
+        private bool questExtraActionClickEligible;
         private bool questPileClickEligible;
         private bool lastQuestCardPointerPressed;
         private bool lastQuestPilePointerPressed;
@@ -390,6 +401,10 @@ namespace MDPro3
         private bool questRuntimePerformanceTuningLogged;
         private bool questCardInfoPinButtonLastFrame;
         private bool questCardInfoTriggerLastFrame;
+        private string questDebugAutoSelectionSignature = string.Empty;
+        private float questDebugAutoSelectionSignatureStartTime = -999f;
+        private float questDebugAutoSelectionLastAttemptTime = -999f;
+        private readonly HashSet<string> questDebugAutoSelectionExecutedSignatures = new HashSet<string>();
 
         private InputAction pointerPositionAction;
         private InputAction pointerRotationAction;
@@ -461,6 +476,23 @@ namespace MDPro3
                     Location = card.p == null ? 0 : card.p.location,
                     Controller = card.p == null ? 0 : card.p.controller,
                     Sequence = card.p == null ? 0 : card.p.sequence
+                };
+            }
+
+            public static QuestDuelAction FromExtraActionButton(QuestExtraActionButtonHit hit)
+            {
+                if (hit == null || hit.Card == null || hit.Response == null || hit.Response.Count == 0)
+                    return null;
+
+                return new QuestDuelAction
+                {
+                    Card = hit.Card,
+                    Response = hit.Response,
+                    Hint = string.Empty,
+                    Type = hit.ButtonType,
+                    Location = hit.Card.p == null ? 0 : hit.Card.p.location,
+                    Controller = hit.Card.p == null ? 0 : hit.Card.p.controller,
+                    Sequence = hit.Card.p == null ? 0 : hit.Card.p.sequence
                 };
             }
         }
@@ -1303,9 +1335,11 @@ namespace MDPro3
             questPressedDuelActionUi = null;
             questPressedDuelAction = null;
             questPressedCard = null;
+            questPressedExtraActionButton = null;
             questInfoHoverCard = null;
             questPressedPile = null;
             questDirectCardClickEligible = false;
+            questExtraActionClickEligible = false;
             questPileClickEligible = false;
             questInfoHoverShown = false;
             lastQuestPointerPressed = false;
@@ -6549,6 +6583,10 @@ namespace MDPro3
             questDebugAutoActionLastAttemptTime = -999f;
             questDebugAutoActionsExecuted = 0;
             questDebugAutoActionExecutedSignatures.Clear();
+            questDebugAutoSelectionSignature = string.Empty;
+            questDebugAutoSelectionSignatureStartTime = -999f;
+            questDebugAutoSelectionLastAttemptTime = -999f;
+            questDebugAutoSelectionExecutedSignatures.Clear();
         }
 
         private void ApplyQuestDebugAutoDuelActionsIfNeeded()
@@ -6561,7 +6599,11 @@ namespace MDPro3
             var core = Program.instance == null ? null : Program.instance.ocgcore;
             if (core == null)
                 return;
-            if (questDebugAutoActionsExecuted >= QuestDebugAutoActionMaxPerDuel)
+
+            if (TryApplyQuestDebugAutoSelectionIfNeeded(core))
+                return;
+
+            if (questDebugAutoActionsExecuted >= GetQuestDebugAutoActionMaxPerDuel())
                 return;
             if (core.currentMessage != GameMessage.SelectIdleCmd)
                 return;
@@ -6596,10 +6638,12 @@ namespace MDPro3
             if (!TryFindQuestDebugAutoIdleAction(core, out var action))
             {
                 Debug.LogFormat(
-                    "Quest debug auto action skipped: no safe idle action. message={0}, phase={1}, cards={2}",
+                    "Quest debug auto action skipped: no safe idle action. message={0}, phase={1}, cards={2}, signature={3}, extra={4}",
                     core.currentMessage,
                     core.phase,
-                    core.cards == null ? 0 : core.cards.Count);
+                    core.cards == null ? 0 : core.cards.Count,
+                    signature,
+                    BuildQuestDebugExtraDeckCandidateSummary(core));
                 questDebugAutoActionExecutedSignatures.Add(signature);
                 return;
             }
@@ -6621,6 +6665,387 @@ namespace MDPro3
             ClearQuestDuelActionMenu();
             ExecuteQuestDuelActionResponse(action);
             ResetPointerState();
+        }
+
+        private bool TryApplyQuestDebugAutoSelectionIfNeeded(OcgCore core)
+        {
+            if (!IsQuestDebugAdvancedFixture())
+                return false;
+            if (core == null || !core.myTurn)
+                return false;
+
+            switch (core.currentMessage)
+            {
+                case GameMessage.SelectCard:
+                case GameMessage.SelectUnselect:
+                case GameMessage.SelectSum:
+                case GameMessage.SelectTribute:
+                    break;
+                default:
+                    return false;
+            }
+
+            var signature = BuildQuestDebugAutoSelectionSignature(core);
+            if (string.IsNullOrEmpty(signature))
+                return true;
+
+            var now = Time.unscaledTime;
+            if (!string.Equals(signature, questDebugAutoSelectionSignature, StringComparison.Ordinal))
+            {
+                questDebugAutoSelectionSignature = signature;
+                questDebugAutoSelectionSignatureStartTime = now;
+                Debug.LogFormat(
+                    "Quest debug auto selection state observed: fixture={0}, message={1}, phase={2}, signature={3}",
+                    GetQuestDebugFixtureName(),
+                    core.currentMessage,
+                    core.phase,
+                    signature);
+                return true;
+            }
+
+            if (questDebugAutoSelectionExecutedSignatures.Contains(signature))
+                return true;
+            if (now - questDebugAutoSelectionSignatureStartTime < 0.45f)
+                return true;
+            if (now - questDebugAutoSelectionLastAttemptTime < QuestDebugAutoActionRetryDelay)
+                return true;
+
+            questDebugAutoSelectionLastAttemptTime = now;
+            questDebugAutoSelectionExecutedSignatures.Add(signature);
+            if (!TryBuildQuestDebugAutoSelectionResponse(core, out var packet, out var selectedSummary, out var responseSummary))
+            {
+                Debug.LogFormat(
+                    "Quest debug auto selection skipped: fixture={0}, message={1}, min={2}, max={3}, level={4}, candidates={5}, must={6}",
+                    GetQuestDebugFixtureName(),
+                    core.currentMessage,
+                    core.ES_min,
+                    core.ES_max,
+                    core.ES_level,
+                    BuildQuestDebugSelectionCandidateSummary(core.cardsInSelection),
+                    BuildQuestDebugSelectionCandidateSummary(core.cardsMustBeSelected));
+                return true;
+            }
+
+            var message = core.currentMessage;
+            var phase = core.phase;
+            core.SendReturn(packet.Get());
+            Debug.LogFormat(
+                "Quest debug auto selection executed: fixture={0}, message={1}, phase={2}, response={3}, selected={4}",
+                GetQuestDebugFixtureName(),
+                message,
+                phase,
+                responseSummary,
+                selectedSummary);
+            if (QuestRuntimeDebugSettings.EventLog || QuestRuntimeDebugSettings.VerboseDiagnostics)
+            {
+                Debug.LogFormat(
+                    "Quest duel response sent: message={0}, phase={1}, kind=quest-auto-select, response={2}, selected={3}, actions={4}, targets={5}",
+                    message,
+                    phase,
+                    responseSummary,
+                    selectedSummary,
+                    BuildQuestDebugAutoActionSignature(core),
+                    BuildQuestDebugSelectionCandidateSummary(core.cardsInSelection));
+            }
+
+            ResetPointerState();
+            return true;
+        }
+
+        private static string BuildQuestDebugAutoSelectionSignature(OcgCore core)
+        {
+            if (core == null || core.cardsInSelection == null || core.cardsInSelection.Count == 0)
+                return string.Empty;
+
+            var builder = new StringBuilder(256);
+            builder.Append(core.currentMessage)
+                .Append('|')
+                .Append(core.phase)
+                .Append('|')
+                .Append(core.ES_min)
+                .Append('/')
+                .Append(core.ES_max)
+                .Append('/')
+                .Append(core.ES_level)
+                .Append('/')
+                .Append(core.ES_overFlow ? '1' : '0')
+                .Append("|c=");
+
+            AppendQuestDebugSelectionCards(builder, core.cardsInSelection);
+            builder.Append("|m=");
+            AppendQuestDebugSelectionCards(builder, core.cardsMustBeSelected);
+            return builder.ToString();
+        }
+
+        private static bool TryBuildQuestDebugAutoSelectionResponse(
+            OcgCore core,
+            out BinaryMaster packet,
+            out string selectedSummary,
+            out string responseSummary)
+        {
+            packet = null;
+            selectedSummary = "none";
+            responseSummary = string.Empty;
+            if (core == null || core.cardsInSelection == null || core.cardsInSelection.Count == 0)
+                return false;
+
+            List<GameCard> selected;
+            switch (core.currentMessage)
+            {
+                case GameMessage.SelectSum:
+                    if (!TryChooseQuestDebugSelectSumCards(core, out selected))
+                        return false;
+                    break;
+                case GameMessage.SelectUnselect:
+                    selected = ChooseQuestDebugSelectionCards(core, true);
+                    break;
+                case GameMessage.SelectTribute:
+                    if (!TryChooseQuestDebugTributeCards(core, out selected))
+                        return false;
+                    break;
+                case GameMessage.SelectCard:
+                    selected = ChooseQuestDebugSelectionCards(core, false);
+                    break;
+                default:
+                    return false;
+            }
+
+            if (selected == null || selected.Count == 0)
+                return false;
+
+            packet = new BinaryMaster();
+            if (core.currentMessage == GameMessage.SelectSum)
+            {
+                packet.writer.Write((byte)selected.Count);
+                foreach (var card in OrderQuestDebugSelectSumPacketCards(core, selected))
+                    packet.writer.Write((byte)card.selectPtr);
+            }
+            else
+            {
+                packet.writer.Write((byte)selected.Count);
+                foreach (var card in selected)
+                    packet.writer.Write((byte)card.selectPtr);
+            }
+
+            selectedSummary = BuildQuestDebugSelectionCandidateSummary(selected);
+            responseSummary = core.currentMessage + ":" + selected.Count;
+            return true;
+        }
+
+        private static List<GameCard> ChooseQuestDebugSelectionCards(OcgCore core, bool preferMax)
+        {
+            var selected = new List<GameCard>();
+            if (core == null || core.cardsInSelection == null)
+                return selected;
+
+            var targetCount = Mathf.Max(1, core.ES_min);
+            if (preferMax && core.ES_max > targetCount && core.ES_max <= 5)
+                targetCount = core.ES_max;
+            if (core.currentMessage == GameMessage.SelectCard && core.ES_min > 1)
+                targetCount = core.ES_min;
+            if (core.currentMessage == GameMessage.SelectTribute && core.ES_max > 0)
+                targetCount = Mathf.Min(targetCount, core.ES_max);
+
+            var candidates = SortQuestDebugSelectionCandidates(core.cardsInSelection);
+            foreach (var card in candidates)
+            {
+                if (card == null || selected.Contains(card))
+                    continue;
+
+                selected.Add(card);
+                if (selected.Count >= targetCount)
+                    break;
+            }
+
+            return selected;
+        }
+
+        private static bool TryChooseQuestDebugTributeCards(OcgCore core, out List<GameCard> selected)
+        {
+            selected = new List<GameCard>();
+            if (core == null || core.cardsInSelection == null)
+                return false;
+
+            var candidates = SortQuestDebugSelectionCandidates(core.cardsInSelection);
+            foreach (var card in candidates)
+            {
+                if (card == null || selected.Contains(card))
+                    continue;
+
+                selected.Add(card);
+                var sum = 0;
+                foreach (var chosen in selected)
+                    if (chosen != null)
+                        sum += chosen.levelForSelect_1;
+
+                if ((core.ES_max <= 0 || selected.Count <= core.ES_max) && sum >= core.ES_min)
+                    return true;
+                if (core.ES_max > 0 && selected.Count >= core.ES_max)
+                    break;
+            }
+
+            return false;
+        }
+
+        private static bool TryChooseQuestDebugSelectSumCards(OcgCore core, out List<GameCard> selected)
+        {
+            selected = new List<GameCard>();
+            if (core == null)
+                return false;
+
+            if (core.cardsMustBeSelected != null)
+            {
+                foreach (var forced in core.cardsMustBeSelected)
+                    if (forced != null && !selected.Contains(forced))
+                        selected.Add(forced);
+            }
+
+            if (CanConfirmQuestDebugSelectSum(core, selected))
+                return true;
+
+            var maxTotal = core.ES_max <= 0 ? 99 : core.ES_max + (core.cardsMustBeSelected == null ? 0 : core.cardsMustBeSelected.Count);
+            var candidates = SortQuestDebugSelectionCandidates(core.cardsInSelection);
+            foreach (var card in candidates)
+            {
+                if (card == null || selected.Contains(card))
+                    continue;
+                if (selected.Count >= maxTotal)
+                    break;
+                if (!OcgCore.CheckSelectableInSum(core.cardsInSelection, card, selected, maxTotal))
+                    continue;
+
+                selected.Add(card);
+                if (CanConfirmQuestDebugSelectSum(core, selected))
+                    return true;
+            }
+
+            return CanConfirmQuestDebugSelectSum(core, selected);
+        }
+
+        private static bool CanConfirmQuestDebugSelectSum(OcgCore core, List<GameCard> selected)
+        {
+            if (core == null || selected == null || selected.Count == 0)
+                return false;
+
+            var sum = OcgCore.GetSelectLevelSum(selected);
+            if (core.ES_overFlow)
+                return core.ES_level <= sum[0] || core.ES_level <= sum[1];
+            return core.ES_level == sum[0] || core.ES_level == sum[1];
+        }
+
+        private static List<GameCard> OrderQuestDebugSelectSumPacketCards(OcgCore core, List<GameCard> selected)
+        {
+            var ordered = new List<GameCard>();
+            if (core != null && core.cardsMustBeSelected != null)
+            {
+                foreach (var forced in core.cardsMustBeSelected)
+                    if (forced != null && selected.Contains(forced) && !ordered.Contains(forced))
+                        ordered.Add(forced);
+            }
+
+            foreach (var card in selected)
+                if (card != null && !ordered.Contains(card))
+                    ordered.Add(card);
+            return ordered;
+        }
+
+        private static List<GameCard> SortQuestDebugSelectionCandidates(List<GameCard> cards)
+        {
+            var result = new List<GameCard>();
+            if (cards != null)
+            {
+                foreach (var card in cards)
+                    if (card != null)
+                        result.Add(card);
+            }
+
+            result.Sort(CompareQuestDebugSelectionCards);
+            return result;
+        }
+
+        private static int CompareQuestDebugSelectionCards(GameCard left, GameCard right)
+        {
+            var leftScore = GetQuestDebugSelectionScore(left);
+            var rightScore = GetQuestDebugSelectionScore(right);
+            if (leftScore != rightScore)
+                return leftScore.CompareTo(rightScore);
+
+            var leftSeq = left == null || left.p == null ? 99 : (int)left.p.sequence;
+            var rightSeq = right == null || right.p == null ? 99 : (int)right.p.sequence;
+            return leftSeq.CompareTo(rightSeq);
+        }
+
+        private static int GetQuestDebugSelectionScore(GameCard card)
+        {
+            if (card == null)
+                return 100000;
+
+            var id = GetQuestDebugCardId(card);
+            var preferred = GetQuestDebugPreferredSelectionCardIds();
+            for (var i = 0; i < preferred.Length; i += 1)
+                if (preferred[i] == id)
+                    return i * 100;
+
+            var score = 50000;
+            if (card.p != null)
+            {
+                if (card.p.controller == 0)
+                    score -= 1000;
+                if ((card.p.location & (uint)CardLocation.Extra) > 0)
+                    score -= 500;
+                if ((card.p.location & (uint)CardLocation.Onfield) > 0)
+                    score -= 350;
+                if ((card.p.location & (uint)CardLocation.Hand) > 0)
+                    score -= 200;
+            }
+
+            return score + id % 997;
+        }
+
+        private static int[] GetQuestDebugPreferredSelectionCardIds()
+        {
+            var fixture = GetQuestDebugFixtureName();
+            if (IsQuestDebugFixture(fixture, "fusion-white-hole", "fusion", "extra-fusion"))
+                return new[] { 99993, 100397, 100398, 100399, 100400, 100401 };
+            if (IsQuestDebugFixture(fixture, "xyz-deep-spirit", "xyz", "extra-xyz"))
+                return new[] { 100352, 100397, 100398, 100399, 100400, 100401 };
+            if (IsQuestDebugFixture(fixture, "link-life-forest", "link", "extra-link"))
+                return new[] { 100083, 100397, 100398, 100399, 100400, 100401 };
+            return new int[0];
+        }
+
+        private static string BuildQuestDebugSelectionCandidateSummary(List<GameCard> cards)
+        {
+            if (cards == null || cards.Count == 0)
+                return "none";
+
+            var builder = new StringBuilder(192);
+            AppendQuestDebugSelectionCards(builder, cards);
+            return builder.Length == 0 ? "none" : builder.ToString();
+        }
+
+        private static void AppendQuestDebugSelectionCards(StringBuilder builder, List<GameCard> cards)
+        {
+            if (builder == null || cards == null)
+                return;
+
+            var count = 0;
+            foreach (var card in cards)
+            {
+                if (card == null)
+                    continue;
+                if (count > 0)
+                    builder.Append('|');
+                builder.Append(BuildQuestDebugCardIdentity(card))
+                    .Append("#")
+                    .Append(card.selectPtr);
+                count += 1;
+                if (count >= 16 && cards.Count > count)
+                {
+                    builder.Append("|...");
+                    break;
+                }
+            }
         }
 
         private static string BuildQuestDebugAutoActionSignature(OcgCore core)
@@ -6676,10 +7101,60 @@ namespace MDPro3
             if (core == null || core.cards == null)
                 return false;
 
-            foreach (var actionType in QuestDebugAutoIdleActionPriority)
+            foreach (var actionType in GetQuestDebugAutoIdleActionPriority())
+            {
+                if (TryFindQuestDebugPreferredAutoButton(core, actionType, out action))
+                    return true;
+                if (IsQuestDebugActionRestrictedToPreferred(actionType))
+                    continue;
+                if (actionType == MDPro3.UI.ButtonType.Activate)
+                    continue;
+
+                foreach (var card in core.cards)
+                {
+                    if (!TryGetQuestDebugAutoButton(card, actionType, out var button))
+                        continue;
+
+                    action = QuestDuelAction.FromCardButton(card, button);
+                    if (action != null)
+                    {
+                        if (card.p != null && (card.p.location & (uint)CardLocation.Extra) != 0)
+                        {
+                            Debug.LogFormat(
+                                "Quest extra deck cards: controller={0}, message={1}, cards={2}",
+                                card.p.controller,
+                                core.currentMessage,
+                                BuildQuestDebugExtraDeckCandidateSummary(core));
+                        }
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool TryFindQuestDebugPreferredAutoButton(
+            OcgCore core,
+            MDPro3.UI.ButtonType actionType,
+            out QuestDuelAction action)
+        {
+            action = null;
+            if (core == null || core.cards == null)
+                return false;
+
+            var preferred = GetQuestDebugPreferredActionCardIds(actionType);
+            if (preferred.Length == 0)
+                return false;
+
+            foreach (var preferredId in preferred)
             {
                 foreach (var card in core.cards)
                 {
+                    if (GetQuestDebugCardId(card) != preferredId)
+                        continue;
+                    if (ShouldSkipQuestDebugPreferredAutoCard(core, card, actionType))
+                        continue;
                     if (!TryGetQuestDebugAutoButton(card, actionType, out var button))
                         continue;
 
@@ -6690,6 +7165,67 @@ namespace MDPro3
             }
 
             return false;
+        }
+
+        private static bool ShouldSkipQuestDebugPreferredAutoCard(
+            OcgCore core,
+            GameCard card,
+            MDPro3.UI.ButtonType actionType)
+        {
+            if (actionType != MDPro3.UI.ButtonType.SpSummon)
+                return false;
+
+            var materialLimit = GetQuestDebugFieldMaterialLimit();
+            if (materialLimit <= 0)
+                return false;
+            if (!IsQuestDebugFixtureMaterialCard(GetQuestDebugCardId(card)))
+                return false;
+            if (card == null || card.p == null || (card.p.location & (uint)CardLocation.Hand) == 0)
+                return false;
+
+            return CountQuestDebugFieldFixtureMaterials(core) >= materialLimit;
+        }
+
+        private static int GetQuestDebugFieldMaterialLimit()
+        {
+            var fixture = GetQuestDebugFixtureName();
+            if (IsQuestDebugFixture(fixture, "link-life-forest", "link", "extra-link"))
+                return 3;
+            if (IsQuestDebugFixture(fixture, "xyz-deep-spirit", "xyz", "extra-xyz"))
+                return 3;
+            return 0;
+        }
+
+        private static bool IsQuestDebugFixtureMaterialCard(int id)
+        {
+            return id == 100397
+                || id == 100398
+                || id == 100399
+                || id == 100400
+                || id == 100401;
+        }
+
+        private static int CountQuestDebugFieldFixtureMaterials(OcgCore core)
+        {
+            if (core == null || core.cards == null)
+                return 0;
+
+            var count = 0;
+            foreach (var card in core.cards)
+            {
+                if (card == null || card.p == null)
+                    continue;
+                if (card.p.controller != 0)
+                    continue;
+                if ((card.p.location & (uint)CardLocation.MonsterZone) == 0)
+                    continue;
+                if (!IsQuestDebugFixtureMaterialCard(GetQuestDebugCardId(card)))
+                    continue;
+
+                count += 1;
+            }
+
+            return count;
         }
 
         private static bool TryGetQuestDebugAutoButton(
@@ -6740,9 +7276,139 @@ namespace MDPro3
                     return inHand;
                 case MDPro3.UI.ButtonType.SpSummon:
                     return inHand || inMonsterZone || inSpellZone || inGrave || inRemoved || inDeck || inExtra;
+                case MDPro3.UI.ButtonType.Activate:
+                    return IsQuestDebugAdvancedFixture() && (inHand || inMonsterZone || inSpellZone || inGrave || inRemoved);
                 default:
                     return false;
             }
+        }
+
+        private static int GetQuestDebugAutoActionMaxPerDuel()
+        {
+            return IsQuestDebugAdvancedFixture()
+                ? QuestDebugAutoActionMaxPerFixtureDuel
+                : QuestDebugAutoActionMaxPerDuelDefault;
+        }
+
+        private static MDPro3.UI.ButtonType[] GetQuestDebugAutoIdleActionPriority()
+        {
+            var fixture = GetQuestDebugFixtureName();
+            if (IsQuestDebugFixture(fixture, "fusion-white-hole", "fusion", "extra-fusion"))
+                return QuestDebugAutoFusionActionPriority;
+            if (IsQuestDebugAdvancedFixture())
+                return QuestDebugAutoExtraSummonActionPriority;
+            return QuestDebugAutoIdleActionPriority;
+        }
+
+        private static int[] GetQuestDebugPreferredActionCardIds(MDPro3.UI.ButtonType actionType)
+        {
+            var fixture = GetQuestDebugFixtureName();
+            if (actionType == MDPro3.UI.ButtonType.Activate
+                && IsQuestDebugFixture(fixture, "fusion-white-hole", "fusion", "extra-fusion"))
+                return new[] { 24094653 };
+            if (actionType == MDPro3.UI.ButtonType.SpSummon
+                && IsQuestDebugFixture(fixture, "link-life-forest", "link", "extra-link"))
+                return new[] { 100083, 100397, 100398, 100399, 100400, 100401 };
+            if (actionType == MDPro3.UI.ButtonType.SpSummon
+                && IsQuestDebugFixture(fixture, "xyz-deep-spirit", "xyz", "extra-xyz"))
+                return new[] { 100352, 100397, 100398, 100399, 100400, 100401 };
+            return new int[0];
+        }
+
+        private static bool IsQuestDebugActionRestrictedToPreferred(MDPro3.UI.ButtonType actionType)
+        {
+            if (!IsQuestDebugAdvancedFixture())
+                return false;
+
+            return GetQuestDebugPreferredActionCardIds(actionType).Length > 0;
+        }
+
+        private static bool IsQuestDebugAdvancedFixture()
+        {
+            var fixture = GetQuestDebugFixtureName();
+            return !string.IsNullOrWhiteSpace(fixture)
+                && !string.Equals(fixture, "baseline-opening", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fixture, "baseline", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string GetQuestDebugFixtureName()
+        {
+            QuestRuntimeDebugSettings.Initialize();
+            return string.IsNullOrWhiteSpace(QuestRuntimeDebugSettings.FixtureName)
+                ? "baseline-opening"
+                : QuestRuntimeDebugSettings.FixtureName;
+        }
+
+        private static bool IsQuestDebugFixture(string fixture, params string[] names)
+        {
+            if (string.IsNullOrWhiteSpace(fixture) || names == null)
+                return false;
+
+            foreach (var name in names)
+                if (!string.IsNullOrWhiteSpace(name)
+                    && string.Equals(fixture, name, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
+        }
+
+        private static string BuildQuestDebugCardIdentity(GameCard card)
+        {
+            var id = GetQuestDebugCardId(card);
+            if (card == null || card.p == null)
+                return id + "@0:0/0";
+
+            return id
+                + "@"
+                + card.p.location
+                + ":"
+                + card.p.sequence
+                + "/"
+                + card.p.controller;
+        }
+
+        private static string BuildQuestDebugExtraDeckCandidateSummary(OcgCore core)
+        {
+            if (core == null || core.cards == null)
+                return "none";
+
+            var builder = new StringBuilder(192);
+            var count = 0;
+            foreach (var card in core.cards)
+            {
+                if (card == null || card.p == null)
+                    continue;
+                if ((card.p.location & (uint)CardLocation.Extra) == 0)
+                    continue;
+                if (count > 0)
+                    builder.Append(" | ");
+                builder.Append(GetQuestDebugCardId(card))
+                    .Append(":")
+                    .Append(card.p.location)
+                    .Append(":")
+                    .Append(card.p.sequence)
+                    .Append("[");
+                if (card.buttons != null)
+                {
+                    for (var i = 0; i < card.buttons.Count; i += 1)
+                    {
+                        if (i > 0)
+                            builder.Append(',');
+                        var button = card.buttons[i];
+                        builder.Append(button.type);
+                        if (button.response != null && button.response.Count > 0)
+                            builder.Append('=').Append(button.response[0]);
+                    }
+                }
+                builder.Append("]");
+                count += 1;
+                if (count >= 16)
+                {
+                    builder.Append(" | ...");
+                    break;
+                }
+            }
+
+            return count == 0 ? "none" : builder.ToString();
         }
 
         private static int GetQuestDebugCardId(GameCard card)
@@ -8087,7 +8753,7 @@ namespace MDPro3
             var ray = BuildPointerRay(out var hasControllerPose);
             if (!hasControllerPose)
             {
-                UpdateQuestCardPointer(null, null, float.PositiveInfinity, false);
+                UpdateQuestCardPointer(null, null, null, float.PositiveInfinity, false);
                 UpdateQuestPilePointer(null, float.PositiveInfinity, false);
                 UserInput.ClearPointerOverride();
                 QueueVirtualMouse(lastQueuedMousePos, false);
@@ -8140,15 +8806,21 @@ namespace MDPro3
 
             GameCard questCard = null;
             GameObject questCardHitObject = null;
+            QuestExtraActionButtonHit questExtraActionButtonHit = null;
             var questCardDistance = float.PositiveInfinity;
             var useMdproFieldSelection = IsQuestNativeDuelFieldSelectionActive();
             var useQuestDirectFieldCardSelection = IsQuestDirectFieldCardSelectionActive();
             var nativeBlockingPanelOpen = questDuelNativeUi != null && questDuelNativeUi.HasBlockingPanel;
-            var hasCardHit = !nativeBlockingPanelOpen
+            var hasExtraActionButtonHit = !nativeBlockingPanelOpen
                 && !hasUiHit
                 && !useMdproFieldSelection
-                && TryGetQuestCardHit(ray, out questCard, out questCardHitObject, out questCardDistance);
-            UpdateQuestCardPointer(questCard, questCardHitObject, questCardDistance, isPressed && !useMdproFieldSelection);
+                && TryGetQuestExtraActionButtonHit(ray, out questExtraActionButtonHit, out questCard, out questCardHitObject, out questCardDistance);
+            var hasCardHit = hasExtraActionButtonHit
+                || (!nativeBlockingPanelOpen
+                && !hasUiHit
+                && !useMdproFieldSelection
+                && TryGetQuestCardHit(ray, out questCard, out questCardHitObject, out questCardDistance));
+            UpdateQuestCardPointer(questCard, questCardHitObject, questExtraActionButtonHit, questCardDistance, isPressed && !useMdproFieldSelection);
 
             QuestPileProxyHit questPileHit = null;
             var questPileDistance = float.PositiveInfinity;
@@ -8254,7 +8926,7 @@ namespace MDPro3
             }
         }
 
-        private void UpdateQuestCardPointer(GameCard card, GameObject hitObject, float distance, bool pressed)
+        private void UpdateQuestCardPointer(GameCard card, GameObject hitObject, QuestExtraActionButtonHit extraActionButtonHit, float distance, bool pressed)
         {
             questDuelWorldPresenter?.SetHoveredCard(card);
             UpdateQuestCardInfoHover(card);
@@ -8265,14 +8937,37 @@ namespace MDPro3
             if (pressed && !lastQuestCardPointerPressed)
             {
                 questPressedCard = card;
+                questPressedExtraActionButton = extraActionButtonHit;
                 questDirectCardClickEligible = card != null;
+                questExtraActionClickEligible = extraActionButtonHit != null;
                 lastQuestCardPointerPressed = true;
                 return;
             }
 
             if (!pressed && lastQuestCardPointerPressed)
             {
-                if (questDirectCardClickEligible
+                if (questExtraActionClickEligible
+                    && questPressedExtraActionButton != null
+                    && extraActionButtonHit == questPressedExtraActionButton)
+                {
+                    var action = QuestDuelAction.FromExtraActionButton(questPressedExtraActionButton);
+                    if (action != null)
+                    {
+                        Debug.LogFormat(
+                            "Quest XR direct extra action click: id={0}, type={1}, response={2}, location={3}, controller={4}, sequence={5}, message={6}, phase={7}, hit={8}",
+                            action.Card == null || action.Card.GetData() == null ? 0 : action.Card.GetData().Id,
+                            action.Type,
+                            action.FirstResponse,
+                            action.Location,
+                            action.Controller,
+                            action.Sequence,
+                            Program.instance?.ocgcore == null ? GameMessage.Waiting : Program.instance.ocgcore.currentMessage,
+                            Program.instance?.ocgcore == null ? DuelPhase.Draw : Program.instance.ocgcore.phase,
+                            hitObject == null ? "<none>" : GetTransformPath(hitObject.transform));
+                        ExecuteQuestDuelAction(action);
+                    }
+                }
+                else if (questDirectCardClickEligible
                     && questPressedCard != null
                     && card == questPressedCard
                     && Program.instance?.ocgcore != null
@@ -8293,7 +8988,9 @@ namespace MDPro3
                 }
 
                 questPressedCard = null;
+                questPressedExtraActionButton = null;
                 questDirectCardClickEligible = false;
+                questExtraActionClickEligible = false;
                 lastQuestCardPointerPressed = false;
             }
         }
@@ -8562,6 +9259,42 @@ namespace MDPro3
                     continue;
 
                 card = candidateCard;
+                hitObject = candidateObject;
+                distance = hit.distance;
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool TryGetQuestExtraActionButtonHit(Ray ray, out QuestExtraActionButtonHit buttonHit, out GameCard card, out GameObject hitObject, out float distance)
+        {
+            buttonHit = null;
+            card = null;
+            hitObject = null;
+            distance = float.PositiveInfinity;
+
+            var hitCount = RaycastNonAllocSorted(ray);
+            if (hitCount == 0)
+                return false;
+
+            for (var i = 0; i < hitCount; i++)
+            {
+                var hit = questRaycastHits[i];
+                var candidateObject = hit.collider == null ? null : hit.collider.gameObject;
+                if (candidateObject == null)
+                    continue;
+
+                var candidateButton = candidateObject.GetComponent<QuestExtraActionButtonHit>()
+                    ?? candidateObject.GetComponentInParent<QuestExtraActionButtonHit>();
+                if (candidateButton == null
+                    || candidateButton.Card == null
+                    || candidateButton.Response == null
+                    || candidateButton.Response.Count == 0)
+                    continue;
+
+                buttonHit = candidateButton;
+                card = candidateButton.Card;
                 hitObject = candidateObject;
                 distance = hit.distance;
                 return true;

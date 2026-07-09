@@ -21,6 +21,8 @@ namespace MDPro3
 
         private static IntPtr _buffer;
         private static int _bufferSize;
+        private static readonly HashSet<long> loggedQuestDebugCards = new HashSet<long>();
+        private static readonly HashSet<string> loggedQuestDebugScripts = new HashSet<string>();
 
         private object locker = new object();
 
@@ -40,6 +42,7 @@ namespace MDPro3
         private CardData CardHandler(long code)
         {
             var card = CardsManager.Get((int)code);
+            LogQuestDebugCardData(code, card);
             var returnValue = new CardData
             {
                 Code = card.Id,
@@ -75,7 +78,10 @@ namespace MDPro3
             else
             {
                 if (TryReadLooseScript(fileName2, out content))
+                {
+                    LogQuestDebugScriptRead(fileName2, "loose", content.Length);
                     return CreateScriptData(content);
+                }
 
                 foreach (var zip in ZipHelper.zips)
                     if (zip.ContainsEntry(fileName2))
@@ -84,9 +90,11 @@ namespace MDPro3
                         var e = zip[fileName2];
                         e.Extract(ms);
                         content = ms.ToArray();
+                        LogQuestDebugScriptRead(fileName2, zip.Name, content.Length);
                         return CreateScriptData(content);
                     }
             }
+            LogQuestDebugScriptRead(fileName2, "missing", 0);
             return ret;
         }
 
@@ -123,6 +131,70 @@ namespace MDPro3
             return false;
         }
 
+        private static void LogQuestDebugCardData(long code, Card card)
+        {
+            if (!QuestRuntimeDebugSettings.EventLog && !QuestRuntimeDebugSettings.VerboseDiagnostics)
+                return;
+            if (!IsQuestDebugCardOfInterest(code) || !loggedQuestDebugCards.Add(code))
+                return;
+
+            UnityEngine.Debug.LogFormat(
+                "Quest debug ocg card data: id={0}, name={1}, type={2}, setcode=0x{3:X}, level={4}, atk={5}, def={6}, link={7}",
+                code,
+                card == null ? "<missing>" : card.Name,
+                card == null ? 0 : card.Type,
+                card == null ? 0L : card.Setcode,
+                card == null ? 0 : card.Level,
+                card == null ? 0 : card.Attack,
+                card == null ? 0 : card.Defense,
+                card == null ? 0 : card.LinkMarker);
+        }
+
+        private static void LogQuestDebugScriptRead(string scriptPath, string source, int bytes)
+        {
+            if (!QuestRuntimeDebugSettings.EventLog && !QuestRuntimeDebugSettings.VerboseDiagnostics)
+                return;
+            if (!IsQuestDebugScriptOfInterest(scriptPath))
+                return;
+
+            var key = scriptPath + "|" + source;
+            if (!loggedQuestDebugScripts.Add(key))
+                return;
+
+            UnityEngine.Debug.LogFormat(
+                "Quest debug ocg script read: script={0}, source={1}, bytes={2}",
+                scriptPath,
+                source,
+                bytes);
+        }
+
+        private static bool IsQuestDebugScriptOfInterest(string scriptPath)
+        {
+            if (string.IsNullOrWhiteSpace(scriptPath))
+                return false;
+
+            var name = Path.GetFileName(scriptPath);
+            return string.Equals(name, "c100083.lua", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "c100352.lua", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "c99993.lua", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "c100397.lua", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "c100398.lua", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "c100399.lua", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "c100400.lua", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "c100401.lua", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsQuestDebugCardOfInterest(long code)
+        {
+            return code == 100083
+                || code == 100352
+                || code == 99993
+                || code == 100397
+                || code == 100398
+                || code == 100399
+                || code == 100400
+                || code == 100401;
+        }
         private static ScriptData CreateScriptData(byte[] content)
         {
             ScriptData ret;
