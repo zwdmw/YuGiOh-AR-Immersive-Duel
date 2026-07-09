@@ -3838,13 +3838,8 @@ namespace MDPro3
             if (data.HasType(CardType.Tuner))
                 extras += " / \u8c03\u6574";
 
-            var stance = data.HasType(CardType.Link)
-                ? "\u8fde\u63a5"
-                : attackActive ? "\u653b\u8868" : "\u5b88\u8868";
             return "<color=#" + ColorUtility.ToHtmlStringRGB(new Color(0.88f, 1f, 0.96f, 1f)) + ">"
                 + extras
-                + "  "
-                + stance
                 + "</color>";
         }
 
@@ -5194,7 +5189,7 @@ namespace MDPro3
                 CreatePowerText(
                     labelRoot.transform,
                     "QuestCardProxyPowerHeaderText",
-                    new Vector2(0f, 1.55f),
+                    new Vector2(0f, 1.72f),
                     new Vector2(PowerLabelBackplateWidth - 0.55f, 1.10f),
                     15f,
                     TextAlignmentOptions.Center,
