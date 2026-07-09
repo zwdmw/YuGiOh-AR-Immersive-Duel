@@ -3352,6 +3352,8 @@ namespace MDPro3
                 return false;
             if (card.p.controller != 0)
                 return false;
+            if ((card.p.location & (uint)CardLocation.Extra) == 0)
+                return false;
 
             foreach (var button in card.buttons)
                 if (IsQuestSummonAction(button.type))
