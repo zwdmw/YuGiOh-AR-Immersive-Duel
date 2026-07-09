@@ -524,12 +524,12 @@ namespace MDPro3
         private const float PowerLabelCameraSideOffset = CardHeight * 0.5f + 1.18f;
         private const float PowerLabelPortraitAvoidanceFactor = 0.18f;
         private const float PowerLabelPortraitAvoidancePadding = 0.76f;
-        private const float PowerLabelScale = 0.70f;
-        private const float PowerLabelPortraitScale = 0.82f;
-        private const float PowerLabelPortraitTopGap = 1.25f;
+        private const float PowerLabelScale = 0.68f;
+        private const float PowerLabelPortraitScale = 0.72f;
+        private const float PowerLabelPortraitTopGap = 0.86f;
         private const float PowerLabelPortraitForwardOffset = 0.86f;
-        private const float PowerLabelBackplateWidth = 10.8f;
-        private const float PowerLabelBackplateHeight = 2.72f;
+        private const float PowerLabelBackplateWidth = 7.45f;
+        private const float PowerLabelBackplateHeight = 3.72f;
         private const float PortraitBaseY = PowerLabelY + PowerLabelBackplateHeight * PowerLabelScale * 0.5f + 1.08f;
         private const int PortraitRenderQueueOffset = -28;
         private const int PowerLabelBackplateRenderQueueOffset = 70;
@@ -577,6 +577,10 @@ namespace MDPro3
         private const float AttackImpactHeight = 1.15f;
         private const int AttackReticleSegments = 48;
         private const float AttackProjectileTrailTime = 0.28f;
+        private const int SummonCircleSegments = 72;
+        private const int SummonHelixSegments = 88;
+        private const int SummonArcSegments = 40;
+        private const float SummonSignatureBaseDuration = 0.92f;
         private const string PreferredCardBackRelativePath = "texture/duel/opponent.jpg";
         private static readonly Vector3 ChainGuidePanelLocalCenter = new Vector3(0f, 22.5f, -42f);
 
@@ -2480,6 +2484,7 @@ namespace MDPro3
                     presentationTransients.RemoveAt(i);
             }
 
+            KillPresentationTweenTargets(root);
             if (material != null)
                 Destroy(material);
             if (root != null)
@@ -2492,10 +2497,21 @@ namespace MDPro3
                 return;
 
             presentationTransients.Remove(transient);
+            KillPresentationTweenTargets(transient.Root);
             if (transient.Material != null)
                 Destroy(transient.Material);
             if (transient.Root != null)
                 Destroy(transient.Root);
+        }
+
+        private static void KillPresentationTweenTargets(GameObject root)
+        {
+            if (root == null)
+                return;
+
+            foreach (var transform in root.GetComponentsInChildren<Transform>(true))
+                if (transform != null)
+                    transform.DOKill(false);
         }
 
         private void ClearPresentationTransients()
@@ -2630,40 +2646,501 @@ namespace MDPro3
                 return;
 
             var point = ResolveCardWorldPoint(evt.Card);
+            var scale = ResolveWeightScale(evt.Weight);
             switch (evt.SummonKind)
             {
                 case DuelPresentationSummonKind.Fusion:
-                    PlayImpactSlash(point, color, evt.Weight, 30f, 2.9f);
-                    PlayImpactSlash(point, new Color(1f, 0.55f, 1f, 0.76f), evt.Weight, 150f, 2.6f);
+                    PlaySummonExpandingRing(point, color, evt.Weight, 3.6f, 0.72f, 0.10f);
+                    PlaySummonHelix(point, color, evt.Weight, true);
+                    PlaySummonHelix(point, new Color(1f, 0.55f, 1f, 0.82f), evt.Weight, false);
+                    PlaySummonCoreFlare(point, new Color(1f, 0.78f, 1f, 0.86f), evt.Weight, 0.42f);
                     break;
                 case DuelPresentationSummonKind.Synchro:
-                    PlayImpactSlash(point, color, evt.Weight, 0f, 3.0f);
-                    PlayImpactSlash(point, new Color(0.92f, 1f, 0.96f, 0.82f), evt.Weight, 90f, 3.0f);
+                    PlaySummonExpandingRing(point, color, evt.Weight, 3.0f, 0.58f, 0.12f);
+                    PlaySummonExpandingRing(point, new Color(0.72f, 0.95f, 1f, 0.76f), evt.Weight, 4.4f, 0.68f, 1.25f);
+                    PlaySummonVerticalBeam(point, new Color(0.88f, 1f, 1f, 0.90f), evt.Weight, 8.4f * scale, 0.62f);
+                    PlaySynchroTuningStars(point, evt.Weight);
                     break;
                 case DuelPresentationSummonKind.Xyz:
-                    PlayPulseAt(point + Vector3.up * 0.12f, new Color(0.16f, 0.12f, 0.28f, 0.74f), evt.Weight, 2.25f);
-                    PlayImpactSlash(point, color, evt.Weight, 42f, 2.8f);
-                    PlayImpactSlash(point, new Color(1f, 0.86f, 0.24f, 0.88f), evt.Weight, 138f, 2.8f);
+                    PlaySummonExpandingRing(point, new Color(0.08f, 0.06f, 0.14f, 0.82f), evt.Weight, 4.2f, 0.74f, 0.08f);
+                    PlayXyzOrbitRing(point, new Color(1f, 0.84f, 0.24f, 0.94f), evt.Weight, 3.8f, new Vector3(1f, 0f, 0f), new Vector3(0f, 0.28f, 1f), 0f);
+                    PlayXyzOrbitRing(point, new Color(0.58f, 0.48f, 1f, 0.72f), evt.Weight, 3.2f, new Vector3(0.78f, 0.18f, 0.30f), new Vector3(-0.18f, 0.38f, 0.92f), 1.3f);
+                    PlayXyzOrbitingMotes(point, evt.Weight);
                     break;
                 case DuelPresentationSummonKind.Link:
-                    PlayImpactSlash(point, color, evt.Weight, 0f, 3.2f);
-                    PlayImpactSlash(point, color, evt.Weight, 120f, 3.2f);
-                    PlayImpactSlash(point, color, evt.Weight, 240f, 3.2f);
+                    PlaySummonExpandingRing(point, color, evt.Weight, 3.3f, 0.62f, 0.11f);
+                    PlayLinkCircuitHex(point, color, evt.Weight);
+                    PlayLinkCircuitSpokes(point, new Color(0.36f, 0.88f, 1f, 0.86f), evt.Weight);
+                    PlaySummonCoreFlare(point, new Color(0.20f, 0.72f, 1f, 0.86f), evt.Weight, 0.34f);
                     break;
                 case DuelPresentationSummonKind.Ritual:
-                    PlayPulseAt(point, new Color(0.22f, 0.42f, 1f, 0.66f), evt.Weight, 2.15f);
-                    PlayImpactSlash(point, color, evt.Weight, 72f, 2.7f);
+                    PlaySummonExpandingRing(point, new Color(0.18f, 0.38f, 1f, 0.78f), evt.Weight, 3.3f, 0.72f, 0.10f);
+                    PlaySummonExpandingRing(point, new Color(0.64f, 0.82f, 1f, 0.58f), evt.Weight, 2.2f, 0.62f, 0.58f);
+                    PlayRitualGlyph(point, color, evt.Weight);
+                    PlaySummonVerticalBeam(point, new Color(0.38f, 0.62f, 1f, 0.72f), evt.Weight, 6.6f * scale, 0.54f);
                     break;
                 case DuelPresentationSummonKind.Pendulum:
-                    PlayImpactSlash(point, new Color(0.25f, 1f, 0.88f, 0.76f), evt.Weight, 18f, 3.0f);
-                    PlayImpactSlash(point, new Color(1f, 0.34f, 0.92f, 0.76f), evt.Weight, 162f, 3.0f);
+                    PlayPendulumGate(point, evt.Weight);
+                    PlaySummonExpandingRing(point, color, evt.Weight, 3.6f, 0.68f, 0.12f);
+                    PlaySummonCoreFlare(point, new Color(0.86f, 1f, 0.42f, 0.82f), evt.Weight, 0.36f);
                     break;
                 case DuelPresentationSummonKind.Tribute:
                     PlayPulseAt(point, new Color(1f, 0.58f, 0.18f, 0.72f), evt.Weight, 2.0f);
+                    PlaySummonVerticalBeam(point, new Color(1f, 0.56f, 0.18f, 0.66f), evt.Weight, 5.2f * scale, 0.44f);
                     break;
                 case DuelPresentationSummonKind.Flip:
                     PlayImpactSlash(point, color, evt.Weight, 90f, 2.0f);
                     break;
+            }
+        }
+
+        private void PlaySummonExpandingRing(Vector3 center, Color color, DuelPresentationWeight weight, float radius, float duration, float heightOffset)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var line = CreatePresentationLine(
+                "QuestSummonRing",
+                color,
+                0.105f * ResolveWeightScale(weight),
+                SummonCircleSegments,
+                true,
+                out var lineObject,
+                out var material);
+            var worldCenter = center + Vector3.up * heightOffset;
+            var startRadius = radius * 0.22f * ResolveWeightScale(weight);
+            var endRadius = radius * ResolveWeightScale(weight);
+            var startColor = color;
+            duration = Mathf.Max(0.18f, duration);
+
+            DOTween.Sequence()
+                .Join(DOTween.To(() => 0f, t =>
+                {
+                    if (line == null)
+                        return;
+
+                    var currentRadius = Mathf.Lerp(startRadius, endRadius, t);
+                    UpdateWorldCircleLine(line, worldCenter, currentRadius);
+                    var current = startColor;
+                    current.a = Mathf.Lerp(startColor.a, 0f, t);
+                    line.startColor = current;
+                    line.endColor = current;
+                    SetMaterialColor(material, current);
+                    var width = Mathf.Lerp(0.16f, 0.055f, t) * ResolveWeightScale(weight);
+                    line.startWidth = width;
+                    line.endWidth = width;
+                }, 1f, duration).SetEase(Ease.OutCubic))
+                .OnComplete(() => DestroyPresentationTransient(lineObject, material));
+        }
+
+        private void PlaySummonHelix(Vector3 center, Color color, DuelPresentationWeight weight, bool clockwise)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var line = CreatePresentationLine(
+                clockwise ? "QuestFusionHelixA" : "QuestFusionHelixB",
+                color,
+                0.085f * ResolveWeightScale(weight),
+                SummonHelixSegments,
+                false,
+                out var lineObject,
+                out var material);
+            var startColor = color;
+            var duration = SummonSignatureBaseDuration + ResolveWeightScale(weight) * 0.08f;
+            var sign = clockwise ? 1f : -1f;
+            var turns = 2.35f;
+            var maxHeight = 6.8f * ResolveWeightScale(weight);
+            var startRadius = 4.4f * ResolveWeightScale(weight);
+            var endRadius = 0.75f * ResolveWeightScale(weight);
+
+            DOTween.Sequence()
+                .Join(DOTween.To(() => 0f, t =>
+                {
+                    if (line == null)
+                        return;
+
+                    var spin = t * Mathf.PI * 2.4f * sign;
+                    var radius = Mathf.Lerp(startRadius, endRadius, t);
+                    for (var index = 0; index < line.positionCount; index += 1)
+                    {
+                        var u = index / (float)(line.positionCount - 1);
+                        var taper = Mathf.Lerp(1f, 0.42f, u);
+                        var angle = (u * turns * Mathf.PI * 2f * sign) + spin;
+                        var local = new Vector3(
+                            Mathf.Cos(angle) * radius * taper,
+                            0.22f + u * maxHeight,
+                            Mathf.Sin(angle) * radius * taper);
+                        line.SetPosition(index, center + local);
+                    }
+
+                    var current = startColor;
+                    current.a = Mathf.Lerp(startColor.a, 0.04f, t);
+                    line.startColor = current;
+                    line.endColor = new Color(current.r, current.g, current.b, current.a * 0.42f);
+                    SetMaterialColor(material, current);
+                }, 1f, duration).SetEase(Ease.InOutCubic))
+                .OnComplete(() => DestroyPresentationTransient(lineObject, material));
+        }
+
+        private void PlaySummonVerticalBeam(Vector3 center, Color color, DuelPresentationWeight weight, float height, float duration)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var line = CreatePresentationLine(
+                "QuestSummonVerticalBeam",
+                color,
+                0.20f * ResolveWeightScale(weight),
+                2,
+                false,
+                out var lineObject,
+                out var material);
+            var start = center + Vector3.up * 0.16f;
+            var end = center + Vector3.up * Mathf.Max(1f, height);
+            var startColor = color;
+            line.SetPosition(0, start);
+            line.SetPosition(1, end);
+
+            DOTween.Sequence()
+                .Join(DOTween.To(() => 0f, t =>
+                {
+                    if (line == null)
+                        return;
+
+                    var current = startColor;
+                    current.a = Mathf.Lerp(startColor.a, 0f, t);
+                    SetMaterialColor(material, current);
+                    line.startColor = current;
+                    line.endColor = new Color(current.r, current.g, current.b, current.a * 0.18f);
+                    var width = Mathf.Lerp(0.34f, 0.04f, t) * ResolveWeightScale(weight);
+                    line.startWidth = width;
+                    line.endWidth = width * 0.42f;
+                }, 1f, Mathf.Max(0.16f, duration)).SetEase(Ease.OutQuad))
+                .OnComplete(() => DestroyPresentationTransient(lineObject, material));
+        }
+
+        private void PlaySummonCoreFlare(Vector3 center, Color color, DuelPresentationWeight weight, float duration)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var flare = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            flare.name = "QuestSummonCoreFlare";
+            SetQuestOverlayLayer(flare);
+            Destroy(flare.GetComponent<Collider>());
+            flare.transform.SetParent(presentationRoot, true);
+            flare.transform.position = center + Vector3.up * 0.55f;
+            flare.transform.localScale = Vector3.one * (0.35f * ResolveWeightScale(weight));
+
+            var material = CreateMaterial("QuestSummonCoreFlareMaterial", color, true);
+            QuestCardProxy.ConfigureRenderer(flare.GetComponent<MeshRenderer>(), material);
+            RegisterPresentationTransient(flare, material);
+
+            var startScale = flare.transform.localScale;
+            DOTween.Sequence()
+                .Join(flare.transform.DOScale(startScale * 5.4f, Mathf.Max(0.12f, duration)).SetEase(Ease.OutCubic))
+                .Join(DOTween.To(() => color.a, alpha =>
+                {
+                    var current = color;
+                    current.a = alpha;
+                    SetMaterialColor(material, current);
+                }, 0f, Mathf.Max(0.12f, duration)).SetEase(Ease.OutQuad))
+                .OnComplete(() => DestroyPresentationTransient(flare, material));
+        }
+
+        private void PlaySynchroTuningStars(Vector3 center, DuelPresentationWeight weight)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var root = new GameObject("QuestSynchroTuningStars");
+            SetQuestOverlayLayer(root);
+            root.transform.SetParent(presentationRoot, true);
+            var material = CreateMaterial("QuestSynchroTuningStarMaterial", new Color(0.92f, 1f, 0.88f, 0.92f), true);
+            RegisterPresentationTransient(root, material);
+
+            const int count = 8;
+            var motes = new Transform[count];
+            var radius = 3.6f * ResolveWeightScale(weight);
+            for (var i = 0; i < count; i += 1)
+            {
+                var mote = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                mote.name = "QuestSynchroTuningStar";
+                SetQuestOverlayLayer(mote);
+                Destroy(mote.GetComponent<Collider>());
+                mote.transform.SetParent(root.transform, true);
+                mote.transform.localScale = Vector3.one * (0.28f * ResolveWeightScale(weight));
+                QuestCardProxy.ConfigureRenderer(mote.GetComponent<MeshRenderer>(), material);
+                motes[i] = mote.transform;
+            }
+
+            DOTween.Sequence()
+                .Join(DOTween.To(() => 0f, t =>
+                {
+                    for (var i = 0; i < motes.Length; i += 1)
+                    {
+                        var mote = motes[i];
+                        if (mote == null)
+                            continue;
+
+                        var angle = (Mathf.PI * 2f * i / motes.Length) + t * Mathf.PI * 2f;
+                        var currentRadius = Mathf.Lerp(radius, radius * 0.26f, t);
+                        mote.position = center + new Vector3(
+                            Mathf.Cos(angle) * currentRadius,
+                            0.42f + Mathf.Sin(t * Mathf.PI) * 3.2f * ResolveWeightScale(weight) + i * 0.10f,
+                            Mathf.Sin(angle) * currentRadius);
+                    }
+
+                    var current = new Color(0.92f, 1f, 0.88f, Mathf.Lerp(0.92f, 0f, t));
+                    SetMaterialColor(material, current);
+                }, 1f, 0.78f).SetEase(Ease.InOutCubic))
+                .OnComplete(() => DestroyPresentationTransient(root, material));
+        }
+
+        private void PlayXyzOrbitRing(Vector3 center, Color color, DuelPresentationWeight weight, float radius, Vector3 axisA, Vector3 axisB, float phase)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var line = CreatePresentationLine(
+                "QuestXyzOrbitRing",
+                color,
+                0.095f * ResolveWeightScale(weight),
+                SummonCircleSegments,
+                true,
+                out var lineObject,
+                out var material);
+            axisA = axisA.sqrMagnitude < 0.001f ? Vector3.right : axisA.normalized;
+            axisB = axisB.sqrMagnitude < 0.001f ? Vector3.forward : axisB.normalized;
+            var startColor = color;
+            radius *= ResolveWeightScale(weight);
+
+            DOTween.Sequence()
+                .Join(DOTween.To(() => 0f, t =>
+                {
+                    if (line == null)
+                        return;
+
+                    var spin = phase + t * Mathf.PI * 2.8f;
+                    var currentRadius = Mathf.Lerp(radius * 0.62f, radius, Mathf.Sin(t * Mathf.PI));
+                    UpdateOrientedCircleLine(line, center + Vector3.up * 0.62f, axisA, axisB, currentRadius, spin);
+                    var current = startColor;
+                    current.a = Mathf.Lerp(startColor.a, 0.04f, t);
+                    line.startColor = current;
+                    line.endColor = current;
+                    SetMaterialColor(material, current);
+                }, 1f, 0.86f).SetEase(Ease.InOutCubic))
+                .OnComplete(() => DestroyPresentationTransient(lineObject, material));
+        }
+
+        private void PlayXyzOrbitingMotes(Vector3 center, DuelPresentationWeight weight)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var root = new GameObject("QuestXyzOrbitingMotes");
+            SetQuestOverlayLayer(root);
+            root.transform.SetParent(presentationRoot, true);
+            var color = new Color(1f, 0.82f, 0.24f, 0.94f);
+            var material = CreateMaterial("QuestXyzOrbitingMoteMaterial", color, true);
+            RegisterPresentationTransient(root, material);
+
+            const int count = 5;
+            var motes = new Transform[count];
+            for (var i = 0; i < count; i += 1)
+            {
+                var mote = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                mote.name = "QuestXyzOverlayMote";
+                SetQuestOverlayLayer(mote);
+                Destroy(mote.GetComponent<Collider>());
+                mote.transform.SetParent(root.transform, true);
+                mote.transform.localScale = Vector3.one * (0.34f * ResolveWeightScale(weight));
+                QuestCardProxy.ConfigureRenderer(mote.GetComponent<MeshRenderer>(), material);
+                motes[i] = mote.transform;
+            }
+
+            var radius = 3.8f * ResolveWeightScale(weight);
+            DOTween.Sequence()
+                .Join(DOTween.To(() => 0f, t =>
+                {
+                    for (var i = 0; i < motes.Length; i += 1)
+                    {
+                        var mote = motes[i];
+                        if (mote == null)
+                            continue;
+
+                        var angle = Mathf.PI * 2f * (i / (float)motes.Length) + t * Mathf.PI * 3.6f;
+                        var y = 0.45f + Mathf.Sin(angle * 1.7f + t * Mathf.PI) * 0.55f + Mathf.Sin(t * Mathf.PI) * 1.2f;
+                        mote.position = center + new Vector3(Mathf.Cos(angle) * radius, y, Mathf.Sin(angle) * radius);
+                    }
+
+                    var current = color;
+                    current.a = Mathf.Lerp(color.a, 0f, t);
+                    SetMaterialColor(material, current);
+                }, 1f, 0.82f).SetEase(Ease.InOutCubic))
+                .OnComplete(() => DestroyPresentationTransient(root, material));
+        }
+
+        private void PlayLinkCircuitHex(Vector3 center, Color color, DuelPresentationWeight weight)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var line = CreatePresentationLine(
+                "QuestLinkCircuitHex",
+                color,
+                0.105f * ResolveWeightScale(weight),
+                6,
+                true,
+                out var lineObject,
+                out var material);
+            var startColor = color;
+            var radius = 4.1f * ResolveWeightScale(weight);
+            var y = 0.20f;
+
+            DOTween.Sequence()
+                .Join(DOTween.To(() => 0f, t =>
+                {
+                    if (line == null)
+                        return;
+
+                    var currentRadius = Mathf.Lerp(radius * 0.28f, radius, t);
+                    var rotation = t * Mathf.PI * 0.66f + Mathf.PI / 6f;
+                    for (var i = 0; i < line.positionCount; i += 1)
+                    {
+                        var angle = Mathf.PI * 2f * i / line.positionCount + rotation;
+                        line.SetPosition(i, center + new Vector3(Mathf.Cos(angle) * currentRadius, y, Mathf.Sin(angle) * currentRadius));
+                    }
+
+                    var current = startColor;
+                    current.a = Mathf.Lerp(startColor.a, 0.05f, t);
+                    line.startColor = current;
+                    line.endColor = current;
+                    SetMaterialColor(material, current);
+                }, 1f, 0.72f).SetEase(Ease.OutCubic))
+                .OnComplete(() => DestroyPresentationTransient(lineObject, material));
+        }
+
+        private void PlayLinkCircuitSpokes(Vector3 center, Color color, DuelPresentationWeight weight)
+        {
+            var radius = 4.25f * ResolveWeightScale(weight);
+            for (var i = 0; i < 6; i += 1)
+            {
+                var angle = Mathf.PI * 2f * i / 6f + Mathf.PI / 6f;
+                var from = center + new Vector3(Mathf.Cos(angle) * radius, 0.30f, Mathf.Sin(angle) * radius);
+                var to = center + new Vector3(Mathf.Cos(angle) * 0.72f, 0.56f, Mathf.Sin(angle) * 0.72f);
+                PlayLine(from, to, color, weight, 0.46f, 0.92f);
+            }
+        }
+
+        private void PlayRitualGlyph(Vector3 center, Color color, DuelPresentationWeight weight)
+        {
+            var radius = 3.2f * ResolveWeightScale(weight);
+            for (var i = 0; i < 8; i += 1)
+            {
+                var angle = Mathf.PI * 2f * i / 8f;
+                var inner = center + new Vector3(Mathf.Cos(angle) * radius * 0.42f, 0.24f, Mathf.Sin(angle) * radius * 0.42f);
+                var outer = center + new Vector3(Mathf.Cos(angle) * radius, 0.24f, Mathf.Sin(angle) * radius);
+                PlayLine(inner, outer, color, weight, 0.50f, 0.72f);
+            }
+        }
+
+        private void PlayPendulumGate(Vector3 center, DuelPresentationWeight weight)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var scale = ResolveWeightScale(weight);
+            var right = worldAnchor == null ? Vector3.right : worldAnchor.TransformDirection(Vector3.right).normalized;
+            var leftBase = center - right * (4.5f * scale);
+            var rightBase = center + right * (4.5f * scale);
+            var leftColor = new Color(0.20f, 1f, 0.82f, 0.86f);
+            var rightColor = new Color(1f, 0.34f, 0.92f, 0.86f);
+            PlaySummonGatePillar(leftBase, leftColor, weight);
+            PlaySummonGatePillar(rightBase, rightColor, weight);
+
+            var apex = center + Vector3.up * (6.4f * scale);
+            PlaySummonArc(leftBase + Vector3.up * (3.6f * scale), rightBase + Vector3.up * (3.6f * scale), apex, new Color(0.72f, 1f, 0.48f, 0.82f), weight, 0.88f);
+            PlayLine(leftBase + Vector3.up * (0.48f * scale), rightBase + Vector3.up * (0.48f * scale), new Color(0.42f, 0.92f, 1f, 0.72f), weight, 0.52f, 0.90f);
+        }
+
+        private void PlaySummonGatePillar(Vector3 basePoint, Color color, DuelPresentationWeight weight)
+        {
+            PlaySummonVerticalBeam(basePoint, color, weight, 6.2f * ResolveWeightScale(weight), 0.74f);
+            PlaySummonExpandingRing(basePoint, color, weight, 1.15f, 0.56f, 0.10f);
+        }
+
+        private void PlaySummonArc(Vector3 start, Vector3 end, Vector3 apex, Color color, DuelPresentationWeight weight, float duration)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var line = CreatePresentationLine(
+                "QuestPendulumArc",
+                color,
+                0.12f * ResolveWeightScale(weight),
+                SummonArcSegments,
+                false,
+                out var lineObject,
+                out var material);
+            var startColor = color;
+
+            DOTween.Sequence()
+                .Join(DOTween.To(() => 0f, t =>
+                {
+                    if (line == null)
+                        return;
+
+                    var reveal = Mathf.Clamp01(t * 1.25f);
+                    for (var i = 0; i < line.positionCount; i += 1)
+                    {
+                        var u = i / (float)(line.positionCount - 1);
+                        var visibleU = Mathf.Min(u, reveal);
+                        var a = Vector3.Lerp(start, apex, visibleU);
+                        var b = Vector3.Lerp(apex, end, visibleU);
+                        line.SetPosition(i, Vector3.Lerp(a, b, visibleU));
+                    }
+
+                    var current = startColor;
+                    current.a = Mathf.Lerp(startColor.a, 0.02f, t);
+                    SetMaterialColor(material, current);
+                    line.startColor = current;
+                    line.endColor = current;
+                }, 1f, Mathf.Max(0.18f, duration)).SetEase(Ease.OutCubic))
+                .OnComplete(() => DestroyPresentationTransient(lineObject, material));
+        }
+
+        private LineRenderer CreatePresentationLine(string name, Color color, float width, int pointCount, bool loop, out GameObject lineObject, out Material material)
+        {
+            lineObject = new GameObject(name);
+            SetQuestOverlayLayer(lineObject);
+            lineObject.transform.SetParent(presentationRoot, true);
+            var line = lineObject.AddComponent<LineRenderer>();
+            line.useWorldSpace = true;
+            line.loop = loop;
+            line.positionCount = Mathf.Max(2, pointCount);
+            line.numCapVertices = 5;
+            line.alignment = LineAlignment.View;
+            line.startWidth = width;
+            line.endWidth = width;
+            line.startColor = color;
+            line.endColor = color;
+            material = CreateMaterial(name + "Material", color, true);
+            line.material = material;
+            RegisterPresentationTransient(lineObject, material);
+            return line;
+        }
+
+        private static void UpdateOrientedCircleLine(LineRenderer line, Vector3 center, Vector3 axisA, Vector3 axisB, float radius, float rotation)
+        {
+            if (line == null)
+                return;
+
+            for (var index = 0; index < line.positionCount; index += 1)
+            {
+                var angle = Mathf.PI * 2f * index / line.positionCount + rotation;
+                line.SetPosition(index, center + axisA * (Mathf.Cos(angle) * radius) + axisB * (Mathf.Sin(angle) * radius));
             }
         }
 
@@ -2736,17 +3213,17 @@ namespace MDPro3
             switch (summonKind)
             {
                 case DuelPresentationSummonKind.Fusion:
-                    return "FUSION";
+                    return "\u878d\u5408\u53ec\u5524";
                 case DuelPresentationSummonKind.Synchro:
-                    return "SYNCHRO";
+                    return "\u540c\u8c03\u53ec\u5524";
                 case DuelPresentationSummonKind.Xyz:
-                    return "XYZ";
+                    return "\u8d85\u91cf\u53ec\u5524";
                 case DuelPresentationSummonKind.Link:
-                    return "LINK";
+                    return "\u8fde\u63a5\u53ec\u5524";
                 case DuelPresentationSummonKind.Ritual:
-                    return "RITUAL";
+                    return "\u4eea\u5f0f\u53ec\u5524";
                 case DuelPresentationSummonKind.Pendulum:
-                    return "PENDULUM";
+                    return "\u7075\u6446\u53ec\u5524";
                 case DuelPresentationSummonKind.Tribute:
                     return "\u4e0a\u7ea7\u53ec\u5524";
                 case DuelPresentationSummonKind.Flip:
@@ -3145,7 +3622,10 @@ namespace MDPro3
 
         private void UpdatePowerLabel(QuestCardProxy proxy, GameCard card)
         {
-            if (proxy == null || proxy.PowerLabelRoot == null || proxy.PowerLabelText == null)
+            if (proxy == null
+                || proxy.PowerLabelRoot == null
+                || proxy.PowerLabelHeaderText == null
+                || proxy.PowerLabelAttackText == null)
                 return;
 
             if (!ShouldShowPowerLabel(card))
@@ -3159,9 +3639,35 @@ namespace MDPro3
             if (!proxy.PowerLabelRoot.activeSelf)
                 proxy.PowerLabelRoot.SetActive(true);
 
-            proxy.PowerLabelText.text = FormatPowerLabel(card, data);
-            proxy.PowerLabelText.color = Color.white;
+            RefreshPowerLabelText(proxy, card, data);
             UpdatePowerLabelPose(proxy);
+        }
+
+        private void RefreshPowerLabelText(QuestCardProxy proxy, GameCard card, Card data)
+        {
+            if (proxy == null || data == null)
+                return;
+
+            var attackActive = card != null && card.p != null && ((card.p.position & (uint)CardPosition.Attack) > 0 || data.HasType(CardType.Link));
+            var defenseActive = !data.HasType(CardType.Link) && !attackActive;
+            var isLink = data.HasType(CardType.Link);
+
+            proxy.PowerLabelHeaderText.text = FormatPowerHeader(card, data, attackActive);
+            proxy.PowerLabelAttackText.fontSize = attackActive ? 24f : 22f;
+            proxy.PowerLabelAttackText.text = FormatPowerValue("\u653b", data.GetAttackString(), ResolvePowerLabelColor(data.Attack, data.rAttack), attackActive);
+            proxy.PowerLabelAttackText.transform.localPosition = isLink ? new Vector3(0f, -0.18f, 0.044f) : new Vector3(0f, 0.42f, 0.044f);
+            proxy.PowerLabelAttackText.rectTransform.sizeDelta = new Vector2(PowerLabelBackplateWidth - 0.70f, 1.05f);
+
+            if (proxy.PowerLabelDefenseText != null)
+            {
+                proxy.PowerLabelDefenseText.gameObject.SetActive(!isLink);
+                proxy.PowerLabelDefenseText.fontSize = defenseActive ? 24f : 22f;
+                proxy.PowerLabelDefenseText.transform.localPosition = new Vector3(0f, -1.38f, 0.044f);
+                proxy.PowerLabelDefenseText.rectTransform.sizeDelta = new Vector2(PowerLabelBackplateWidth - 0.70f, 1.05f);
+                proxy.PowerLabelDefenseText.text = isLink
+                    ? string.Empty
+                    : FormatPowerValue("\u5b88", data.GetDefenseString(), ResolvePowerLabelColor(data.Defense, data.rDefense), defenseActive);
+            }
         }
 
         private void UpdatePowerLabelPose(QuestCardProxy proxy)
@@ -3183,7 +3689,7 @@ namespace MDPro3
                 var labelOffset = ResolvePortraitOverlayForwardOffset(proxy);
                 proxy.PowerLabelRoot.transform.localPosition = new Vector3(
                     towardCamera.x * labelOffset,
-                    ResolvePortraitTopLocalY(proxy) + PowerLabelPortraitTopGap,
+                    ResolvePortraitTopLocalY(proxy) + PowerLabelPortraitTopGap + ResolvePowerLabelVerticalStagger(proxy.Card),
                     towardCamera.z * labelOffset);
                 proxy.PowerLabelRoot.transform.localScale = Vector3.one * PowerLabelPortraitScale;
             }
@@ -3263,6 +3769,17 @@ namespace MDPro3
             return Mathf.Clamp(width * 0.06f + PowerLabelPortraitForwardOffset, 0.95f, 2.4f);
         }
 
+        private static float ResolvePowerLabelVerticalStagger(GameCard card)
+        {
+            if (card == null || card.p == null || (card.p.location & (uint)CardLocation.MonsterZone) == 0)
+                return 0f;
+
+            var sequence = Mathf.Clamp((int)card.p.sequence, 0, 6);
+            var outerLift = Mathf.Abs(sequence - 2) * 0.10f;
+            var alternatingLift = (sequence & 1) == 0 ? 0.32f : 0f;
+            return outerLift + alternatingLift;
+        }
+
         private static float ResolvePowerLabelCameraSideOffset(QuestCardProxy proxy)
         {
             if (proxy == null || proxy.Portrait == null || !proxy.Portrait.activeInHierarchy)
@@ -3299,7 +3816,7 @@ namespace MDPro3
             return Color.white;
         }
 
-        private static string FormatPowerLabel(GameCard card, Card data)
+        private static string FormatPowerHeader(GameCard card, Card data, bool attackActive)
         {
             if (data == null)
                 return string.Empty;
@@ -3316,29 +3833,19 @@ namespace MDPro3
                 {
                     materialCount = 0;
                 }
-                extras += "  \u7d20\u6750 " + materialCount;
+                extras += " / \u7d20\u6750 " + materialCount;
             }
             if (data.HasType(CardType.Tuner))
-                extras += "  \u8c03\u6574";
+                extras += " / \u8c03\u6574";
 
-            var grade = ColorizePowerLine(string.Empty, extras, new Color(1f, 0.84f, 0.30f, 1f), 21);
-            var attackActive = card != null && card.p != null && ((card.p.position & (uint)CardPosition.Attack) > 0 || data.HasType(CardType.Link));
-            var defenseActive = !data.HasType(CardType.Link) && !attackActive;
             var stance = data.HasType(CardType.Link)
-                ? "LINK"
-                : attackActive ? "\u653b\u51fb\u8868\u793a" : "\u5b88\u5907\u8868\u793a";
-            var stanceText = ColorizePowerLine(string.Empty, stance, new Color(0.72f, 0.92f, 1f, 1f), 21);
-            var attack = ColorizePowerLine("\u653b", data.GetAttackString(), ResolvePowerLabelColor(data.Attack, data.rAttack), attackActive ? 34 : 27);
-            if (data.HasType(CardType.Link))
-                return grade + "  " + stanceText + "\n" + attack;
-
-            return grade
+                ? "\u8fde\u63a5"
+                : attackActive ? "\u653b\u8868" : "\u5b88\u8868";
+            return "<color=#" + ColorUtility.ToHtmlStringRGB(new Color(0.88f, 1f, 0.96f, 1f)) + ">"
+                + extras
                 + "  "
-                + stanceText
-                + "\n"
-                + attack
-                + "   "
-                + ColorizePowerLine("\u5b88", data.GetDefenseString(), ResolvePowerLabelColor(data.Defense, data.rDefense), defenseActive ? 34 : 27);
+                + stance
+                + "</color>";
         }
 
         private static string GetMonsterGradeLabel(Card data)
@@ -3373,6 +3880,13 @@ namespace MDPro3
             if (size > 0)
                 content = "<size=" + size + ">" + content + "</size>";
             return "<color=#" + ColorUtility.ToHtmlStringRGB(color) + ">" + content + "</color>";
+        }
+
+        private static string FormatPowerValue(string label, string value, Color color, bool active)
+        {
+            var htmlColor = ColorUtility.ToHtmlStringRGB(color);
+            return "<color=#8EDCFF>" + label + "</color> "
+                + "<color=#" + htmlColor + ">" + value + "</color>";
         }
 
         private static bool IsQuestFieldSelectionTarget(GameCard card)
@@ -3687,7 +4201,9 @@ namespace MDPro3
 
             ReleaseProxyFaceMaterial(proxy);
             ReleaseProxyPortraitMaterial(proxy);
-            ReleaseProxyTextMaterial(proxy.PowerLabelTextMaterial);
+            ReleaseProxyTextMaterial(proxy.PowerLabelHeaderTextMaterial);
+            ReleaseProxyTextMaterial(proxy.PowerLabelAttackTextMaterial);
+            ReleaseProxyTextMaterial(proxy.PowerLabelDefenseTextMaterial);
             ReleaseProxyTextMaterial(proxy.InteractionLabelTextMaterial);
             proxy.LoadingFaceCode = 0;
             proxy.LoadingPortraitCode = 0;
@@ -4507,9 +5023,13 @@ namespace MDPro3
             public GameObject InteractionLabelRoot;
             public MeshRenderer FrontRenderer;
             public MeshRenderer PortraitRenderer;
-            public TextMeshPro PowerLabelText;
+            public TextMeshPro PowerLabelHeaderText;
+            public TextMeshPro PowerLabelAttackText;
+            public TextMeshPro PowerLabelDefenseText;
             public TextMeshPro InteractionLabelText;
-            public Material PowerLabelTextMaterial;
+            public Material PowerLabelHeaderTextMaterial;
+            public Material PowerLabelAttackTextMaterial;
+            public Material PowerLabelDefenseTextMaterial;
             public Material InteractionLabelTextMaterial;
             public QuestCardProxyHit Hit;
             public GameCard Card;
@@ -4554,7 +5074,9 @@ namespace MDPro3
                 var portrait = CreatePortraitQuad("QuestCardProxyPortrait", root.transform, faceMaterial);
                 var powerLabel = CreatePowerLabel(root.transform, powerLabelBackplateMaterial, handAccentMaterial);
                 var interactionLabel = CreateInteractionLabel(root.transform);
-                var powerLabelText = powerLabel.GetComponentInChildren<TextMeshPro>(true);
+                var powerLabelHeaderText = FindTextByName(powerLabel, "QuestCardProxyPowerHeaderText");
+                var powerLabelAttackText = FindTextByName(powerLabel, "QuestCardProxyPowerAttackText");
+                var powerLabelDefenseText = FindTextByName(powerLabel, "QuestCardProxyPowerDefenseText");
                 var interactionLabelText = interactionLabel.GetComponentInChildren<TextMeshPro>(true);
                 var highlight = CreateHighlightCube("QuestCardProxySelectionHighlight", root.transform, CardThickness + 0.018f, highlightMaterial);
                 var actionHighlight = CreateHighlightCube("QuestCardProxyPlayableHighlight", root.transform, CardThickness + 0.020f, actionHighlightMaterial);
@@ -4576,13 +5098,29 @@ namespace MDPro3
                     InteractionLabelRoot = interactionLabel,
                     FrontRenderer = front.GetComponent<MeshRenderer>(),
                     PortraitRenderer = portrait.GetComponent<MeshRenderer>(),
-                    PowerLabelText = powerLabelText,
+                    PowerLabelHeaderText = powerLabelHeaderText,
+                    PowerLabelAttackText = powerLabelAttackText,
+                    PowerLabelDefenseText = powerLabelDefenseText,
                     InteractionLabelText = interactionLabelText,
-                    PowerLabelTextMaterial = GetOwnedTextMaterial(powerLabelText),
+                    PowerLabelHeaderTextMaterial = GetOwnedTextMaterial(powerLabelHeaderText),
+                    PowerLabelAttackTextMaterial = GetOwnedTextMaterial(powerLabelAttackText),
+                    PowerLabelDefenseTextMaterial = GetOwnedTextMaterial(powerLabelDefenseText),
                     InteractionLabelTextMaterial = GetOwnedTextMaterial(interactionLabelText),
                     Hit = hit,
                     Card = card
                 };
+            }
+
+            private static TextMeshPro FindTextByName(GameObject root, string name)
+            {
+                if (root == null)
+                    return null;
+
+                var texts = root.GetComponentsInChildren<TextMeshPro>(true);
+                foreach (var text in texts)
+                    if (text != null && text.name == name)
+                        return text;
+                return null;
             }
 
             private static GameObject CreateHighlightCube(string name, Transform parent, float y, Material material)
@@ -4653,30 +5191,67 @@ namespace MDPro3
                 CreatePowerLabelAccent(labelRoot.transform, accentMaterial, new Vector3(0f, PowerLabelBackplateHeight * 0.47f, 0.030f), new Vector3(PowerLabelBackplateWidth * 0.92f, 0.045f, 1f), 114);
                 CreatePowerLabelAccent(labelRoot.transform, accentMaterial, new Vector3(0f, -PowerLabelBackplateHeight * 0.47f, 0.030f), new Vector3(PowerLabelBackplateWidth * 0.62f, 0.032f, 1f), 114);
 
-                var textObject = new GameObject("QuestCardProxyPowerText");
+                CreatePowerText(
+                    labelRoot.transform,
+                    "QuestCardProxyPowerHeaderText",
+                    new Vector2(0f, 1.55f),
+                    new Vector2(PowerLabelBackplateWidth - 0.55f, 1.10f),
+                    15f,
+                    TextAlignmentOptions.Center,
+                    120);
+                CreatePowerText(
+                    labelRoot.transform,
+                    "QuestCardProxyPowerAttackText",
+                    new Vector2(0f, 0.42f),
+                    new Vector2(PowerLabelBackplateWidth - 0.70f, 1.05f),
+                    22f,
+                    TextAlignmentOptions.Center,
+                    121);
+                CreatePowerText(
+                    labelRoot.transform,
+                    "QuestCardProxyPowerDefenseText",
+                    new Vector2(0f, -1.38f),
+                    new Vector2(PowerLabelBackplateWidth - 0.70f, 1.05f),
+                    22f,
+                    TextAlignmentOptions.Center,
+                    121);
+
+                labelRoot.SetActive(false);
+                return labelRoot;
+            }
+
+            private static TextMeshPro CreatePowerText(
+                Transform parent,
+                string name,
+                Vector2 anchoredPosition,
+                Vector2 size,
+                float fontSize,
+                TextAlignmentOptions alignment,
+                int sortingOrder)
+            {
+                var textObject = new GameObject(name);
                 SetQuestOverlayLayer(textObject);
-                textObject.transform.SetParent(labelRoot.transform, false);
-                textObject.transform.localPosition = new Vector3(0f, 0f, 0.036f);
+                textObject.transform.SetParent(parent, false);
+                textObject.transform.localPosition = new Vector3(anchoredPosition.x, anchoredPosition.y, 0.044f);
                 textObject.transform.localRotation = Quaternion.identity;
                 textObject.transform.localScale = Vector3.one;
 
                 var text = textObject.AddComponent<TextMeshPro>();
-                text.alignment = TextAlignmentOptions.Center;
-                text.fontSize = 29f;
+                text.alignment = alignment;
+                text.fontSize = fontSize;
                 text.fontStyle = FontStyles.Bold;
                 text.richText = true;
                 text.enableWordWrapping = false;
                 text.overflowMode = TextOverflowModes.Overflow;
+                text.lineSpacing = 0f;
                 text.text = string.Empty;
                 text.color = Color.white;
-                text.outlineWidth = 0.30f;
-                text.outlineColor = new Color(0f, 0f, 0f, 0.86f);
-                text.margin = new Vector4(1.05f, 0.42f, 1.05f, 0.42f);
-                text.rectTransform.sizeDelta = new Vector2(PowerLabelBackplateWidth, PowerLabelBackplateHeight);
-                ConfigureTextOverlay(text, 120);
-
-                labelRoot.SetActive(false);
-                return labelRoot;
+                text.outlineWidth = 0.28f;
+                text.outlineColor = new Color(0f, 0f, 0f, 0.90f);
+                text.margin = new Vector4(0.08f, 0.06f, 0.08f, 0.06f);
+                text.rectTransform.sizeDelta = size;
+                ConfigureTextOverlay(text, sortingOrder);
+                return text;
             }
 
             private static GameObject CreatePowerLabelAccent(Transform parent, Material material, Vector3 localPosition, Vector3 localScale, int sortingOrder)
