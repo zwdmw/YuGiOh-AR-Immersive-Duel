@@ -2696,6 +2696,7 @@ namespace MDPro3
                 CreateQuestDuelFieldZonePads(zoneMaterial);
             if (pileMaterial != null)
                 CreateQuestDuelFieldPilePads(pileMaterial);
+            CreateQuestDuelFieldEnvironmentShell(baseSample, accentSample, detailSample);
 
             questDuelFieldRoot.localPosition = Vector3.zero;
             questDuelFieldRoot.localRotation = Quaternion.identity;
@@ -2712,6 +2713,126 @@ namespace MDPro3
                 QuestAndroidDuelFieldTargetWidth,
                 QuestAndroidDuelFieldTargetDepth);
             return true;
+        }
+
+        private void CreateQuestDuelFieldEnvironmentShell(
+            QuestDuelFieldMaterialSample baseSample,
+            QuestDuelFieldMaterialSample accentSample,
+            QuestDuelFieldMaterialSample detailSample)
+        {
+            if (questDuelFieldSurface == null)
+                return;
+
+            var rimMaterial = CreateQuestDuelFieldSurfaceMaterial(
+                detailSample?.Material ?? baseSample?.Material,
+                "EnvironmentRim/" + (detailSample == null ? "<fallback>" : detailSample.Description),
+                new Color(0.18f, 0.88f, 0.84f, 0.16f),
+                true,
+                1.0f,
+                1.0f);
+            var sideMaterial = CreateQuestDuelFieldSurfaceMaterial(
+                accentSample?.Material ?? baseSample?.Material,
+                "EnvironmentSide/" + (accentSample == null ? "<fallback>" : accentSample.Description),
+                new Color(0.16f, 0.48f, 0.58f, 0.085f),
+                true,
+                1.0f,
+                1.0f);
+            var backdropMaterial = CreateQuestDuelFieldSurfaceMaterial(
+                baseSample?.Material,
+                "EnvironmentBackdrop/" + (baseSample == null ? "<fallback>" : baseSample.Description),
+                new Color(0.20f, 0.56f, 0.70f, 0.10f),
+                true,
+                1.0f,
+                1.0f);
+
+            var centerZ = DuelWorldCenterOnGround.z;
+            var halfWidth = QuestAndroidDuelFieldTargetWidth * 0.5f;
+            var halfDepth = QuestAndroidDuelFieldTargetDepth * 0.5f;
+            var groundY = QuestAndroidDuelFieldGroundY;
+
+            if (rimMaterial != null)
+            {
+                const float railHeight = 2.4f;
+                CreateQuestDuelFieldEnvironmentPanel(
+                    "QuestDuelFieldResourceFrontRail",
+                    new Vector3(0f, groundY + railHeight * 0.5f, centerZ - halfDepth - 0.4f),
+                    Quaternion.identity,
+                    QuestAndroidDuelFieldTargetWidth,
+                    railHeight,
+                    rimMaterial);
+                CreateQuestDuelFieldEnvironmentPanel(
+                    "QuestDuelFieldResourceBackRail",
+                    new Vector3(0f, groundY + railHeight * 0.5f, centerZ + halfDepth + 0.4f),
+                    Quaternion.identity,
+                    QuestAndroidDuelFieldTargetWidth,
+                    railHeight,
+                    rimMaterial);
+            }
+
+            if (sideMaterial != null)
+            {
+                const float sideHeight = 5.2f;
+                CreateQuestDuelFieldEnvironmentPanel(
+                    "QuestDuelFieldResourceLeftSideGlow",
+                    new Vector3(-halfWidth - 0.7f, groundY + sideHeight * 0.5f, centerZ),
+                    Quaternion.Euler(0f, 90f, 0f),
+                    QuestAndroidDuelFieldTargetDepth,
+                    sideHeight,
+                    sideMaterial);
+                CreateQuestDuelFieldEnvironmentPanel(
+                    "QuestDuelFieldResourceRightSideGlow",
+                    new Vector3(halfWidth + 0.7f, groundY + sideHeight * 0.5f, centerZ),
+                    Quaternion.Euler(0f, 90f, 0f),
+                    QuestAndroidDuelFieldTargetDepth,
+                    sideHeight,
+                    sideMaterial);
+            }
+
+            if (backdropMaterial != null)
+            {
+                const float backdropHeight = 15f;
+                CreateQuestDuelFieldEnvironmentPanel(
+                    "QuestDuelFieldResourceOpponentBackdrop",
+                    new Vector3(0f, groundY + backdropHeight * 0.5f, centerZ + halfDepth + 3.8f),
+                    Quaternion.identity,
+                    QuestAndroidDuelFieldTargetWidth * 0.96f,
+                    backdropHeight,
+                    backdropMaterial);
+            }
+
+            Debug.LogFormat(
+                "Quest Android duel field environment shell built. Rim={0}, Side={1}, Backdrop={2}",
+                rimMaterial == null ? "<none>" : rimMaterial.name,
+                sideMaterial == null ? "<none>" : sideMaterial.name,
+                backdropMaterial == null ? "<none>" : backdropMaterial.name);
+        }
+
+        private void CreateQuestDuelFieldEnvironmentPanel(
+            string name,
+            Vector3 localPosition,
+            Quaternion localRotation,
+            float width,
+            float height,
+            Material material)
+        {
+            if (questDuelFieldSurface == null || material == null)
+                return;
+
+            var panel = new GameObject(name);
+            SetQuestOverlayLayer(panel);
+            panel.transform.SetParent(questDuelFieldSurface.transform, false);
+            panel.transform.SetLocalPositionAndRotation(localPosition, localRotation);
+            panel.transform.localScale = Vector3.one;
+
+            var mesh = CreateQuestDuelFieldVerticalPanelMesh(width, height);
+            questDuelFieldSurfaceMeshes.Add(mesh);
+            var filter = panel.AddComponent<MeshFilter>();
+            filter.sharedMesh = mesh;
+            var renderer = panel.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.forceRenderingOff = false;
         }
 
         private void CreateQuestDuelFieldZonePads(Material material)
@@ -3051,6 +3172,34 @@ namespace MDPro3
             mesh.RecalculateBounds();
             return mesh;
         }
+
+        private static Mesh CreateQuestDuelFieldVerticalPanelMesh(float width, float height)
+        {
+            var halfWidth = width * 0.5f;
+            var mesh = new Mesh
+            {
+                name = "QuestDuelFieldResourceVerticalPanelMesh",
+                vertices = new[]
+                {
+                    new Vector3(-halfWidth, -height * 0.5f, 0f),
+                    new Vector3(halfWidth, -height * 0.5f, 0f),
+                    new Vector3(halfWidth, height * 0.5f, 0f),
+                    new Vector3(-halfWidth, height * 0.5f, 0f)
+                },
+                uv = new[]
+                {
+                    new Vector2(0f, 0f),
+                    new Vector2(1f, 0f),
+                    new Vector2(1f, 1f),
+                    new Vector2(0f, 1f)
+                },
+                triangles = new[] { 0, 2, 1, 0, 3, 2 }
+            };
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         private int CountQuestAndroidDuelFieldRenderers()
         {
             return CountRenderableRenderers(questDuelFieldRoot);
