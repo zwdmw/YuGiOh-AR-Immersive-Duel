@@ -182,18 +182,41 @@ def main() -> int:
     else:
         zip_error = "script.zip missing"
 
+    core_lua_reports = []
+    for lua_name in ["utility.lua", "procedure.lua", "constant.lua"]:
+        loose_path = script_dir / lua_name
+        zip_script_name = f"script/{lua_name}"
+        zip_has_script = zip_script_name.lower() in zip_entries
+        core_lua_reports.append({
+            "name": lua_name,
+            "loose_path": str(loose_path),
+            "loose_exists": loose_path.exists(),
+            "zip_script": zip_script_name,
+            "zip_exists": zip_has_script,
+        })
+
     target_reports = []
     failures = []
+    for item in core_lua_reports:
+        if not item["loose_exists"] and not item["zip_exists"]:
+            failures.append(f"core lua missing: {item['name']} in loose folder and script.zip")
+
     for card_id in target_ids:
         final = final_rows.get(card_id)
-        loose_script = script_dir / f"c{card_id}.lua"
-        zip_script_name = f"script/c{card_id}.lua"
+        script_card_id = card_id
+        alias = 0
+        if final is not None:
+            alias = int(final.get("alias") or 0)
+            if alias != 0 and alias in final_rows:
+                script_card_id = alias
+        loose_script = script_dir / f"c{script_card_id}.lua"
+        zip_script_name = f"script/c{script_card_id}.lua"
         zip_has_script = zip_script_name.lower() in zip_entries
         script_check = None
         script_check_error = ""
         if loose_script.exists() or zip_has_script:
             try:
-                script_check = run_ocg_script_check(cardlab_root, runtime_root, project_root, database_paths, card_id)
+                script_check = run_ocg_script_check(cardlab_root, runtime_root, project_root, database_paths, script_card_id)
             except Exception as exc:
                 script_check_error = str(exc)
                 script_check = {
@@ -206,6 +229,8 @@ def main() -> int:
             "id": card_id,
             "final": final,
             "occurrences": occurrences.get(card_id, []),
+            "alias": alias,
+            "script_card_id": script_card_id,
             "loose_script": str(loose_script),
             "loose_script_exists": loose_script.exists(),
             "zip_script": zip_script_name,
@@ -218,9 +243,9 @@ def main() -> int:
         if final is None:
             failures.append(f"{card_id}: missing card data")
         if not loose_script.exists() and not zip_has_script:
-            failures.append(f"{card_id}: missing script in loose folder and script.zip")
+            failures.append(f"{card_id}: missing script c{script_card_id}.lua in loose folder and script.zip")
         if script_check is not None and script_check.get("status") != "ok":
-            failures.append(f"{card_id}: ocgcore script check failed")
+            failures.append(f"{card_id}: ocgcore script check failed for c{script_card_id}.lua")
 
     duplicate_count = sum(1 for rows in occurrences.values() if len(rows) > 1)
     duplicate_targets = {
@@ -241,6 +266,7 @@ def main() -> int:
         "script_dir": str(script_dir),
         "target_ids": target_ids,
         "target_reports": target_reports,
+        "core_lua_reports": core_lua_reports,
         "duplicate_card_id_count": duplicate_count,
         "duplicate_targets": duplicate_targets,
         "failure_count": len(failures),
@@ -262,6 +288,13 @@ def main() -> int:
     for index, path in enumerate(database_paths, start=1):
         lines.append(f"{index}. `{path.name}` priority={database_priority(path)}")
     lines.append("")
+    lines.append("## Core Lua")
+    lines.append("")
+    for item in core_lua_reports:
+        script = "loose" if item["loose_exists"] else "-"
+        script += " / zip" if item["zip_exists"] else " / -"
+        lines.append(f"- `{item['name']}` scripts={script}")
+    lines.append("")
     lines.append("## Target Cards")
     lines.append("")
     for item in target_reports:
@@ -273,7 +306,10 @@ def main() -> int:
         script = "loose" if item["loose_script_exists"] else "-"
         script += " / zip" if item["zip_script_exists"] else " / -"
         check = item["script_check"] or {}
-        lines.append(f"- `{item['id']}` {final_text}; scripts={script}; ocg={check.get('status', '<not-run>')}")
+        alias_text = ""
+        if item.get("alias"):
+            alias_text = f"; alias={item['alias']} script=c{item['script_card_id']}.lua"
+        lines.append(f"- `{item['id']}` {final_text}; scripts={script}{alias_text}; ocg={check.get('status', '<not-run>')}")
         if len(item["occurrences"]) > 1:
             winners = ", ".join(row["database_name"] for row in item["occurrences"])
             lines.append(f"  - duplicates: {winners}")
