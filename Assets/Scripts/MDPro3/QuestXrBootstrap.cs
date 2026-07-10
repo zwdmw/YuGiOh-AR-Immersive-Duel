@@ -12620,6 +12620,27 @@ namespace MDPro3
                 return false;
             }
 
+            var sameTmpInput = tmpInput != null
+                && ReferenceEquals(tmpInput, questActiveTmpInputField)
+                && questActiveLegacyInputField == null;
+            var sameLegacyInput = legacyInput != null
+                && ReferenceEquals(legacyInput, questActiveLegacyInputField)
+                && questActiveTmpInputField == null;
+            if (sameTmpInput || sameLegacyInput)
+            {
+                if (tmpInput != null && !tmpInput.isFocused)
+                {
+                    tmpInput.Select();
+                    tmpInput.ActivateInputField();
+                }
+                else if (legacyInput != null && !legacyInput.isFocused)
+                {
+                    legacyInput.Select();
+                    legacyInput.ActivateInputField();
+                }
+                return true;
+            }
+
             EndQuestTextInput(true, false);
             questActiveTmpInputField = tmpInput;
             questActiveLegacyInputField = legacyInput;

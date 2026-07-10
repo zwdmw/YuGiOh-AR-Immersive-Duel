@@ -35,6 +35,7 @@ namespace MDPro3.EditorTools
 
             AddOrUpdateUsesFeature(manifest, "android.hardware.vr.headtracking", required: true, version: "1");
             AddOrUpdateUsesFeature(manifest, "oculus.software.vr", required: true, version: null);
+            AddOrUpdateUsesFeature(manifest, "oculus.software.overlay_keyboard", required: false, version: null);
             RemoveUsesFeature(manifest, "com.oculus.feature.PASSTHROUGH");
             RemoveUsesFeature(manifest, "oculus.software.handtracking");
             AddOrUpdateUsesPermission(manifest, "org.khronos.openxr.permission.OPENXR");
