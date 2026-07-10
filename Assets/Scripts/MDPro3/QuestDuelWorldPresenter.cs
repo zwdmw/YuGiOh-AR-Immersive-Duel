@@ -1916,13 +1916,14 @@ namespace MDPro3
                 return;
 
             Debug.LogFormat(
-                "Quest summon presentation. Kind={0}, GeometryScale={1:F2}, DurationScale={2:F2}, Pulse={3:F2}, Haptic={4:F2}, Transients={5}",
+                "Quest summon presentation. Kind={0}, GeometryScale={1:F2}, DurationScale={2:F2}, Pulse={3:F2}, Haptic={4:F2}, Transients={5}, Anchor={6}",
                 evt.SummonKind,
                 profile.GeometryScale,
                 profile.DurationScale,
                 profile.PulseSize,
                 profile.HapticScale,
-                presentationTransients.Count);
+                presentationTransients.Count,
+                ResolveCardWorldPoint(evt.Card));
         }
 
         private static string GetDebugCardDescription(GameCard card)
@@ -2632,11 +2633,11 @@ namespace MDPro3
 
             if (cardProxies.TryGetValue(card, out var proxy) && proxy != null && proxy.Root != null && proxy.Root.activeInHierarchy)
             {
-                if (TryCollectWorldBounds(proxy.Root, out var bounds))
-                {
-                    position = bounds.center;
-                    return true;
-                }
+                // Presentation effects belong to the physical card on the table. The proxy also
+                // contains a human-scale portrait and HUD, so renderer bounds would lift effects
+                // into the portrait or outside the player's view.
+                position = proxy.Transform.TransformPoint(new Vector3(0f, CardThickness + 0.08f, 0f));
+                return true;
             }
 
             if (card.p == null || worldAnchor == null)
@@ -2900,7 +2901,7 @@ namespace MDPro3
             flare.transform.position = center + Vector3.up * 0.55f;
             flare.transform.localScale = Vector3.one * (0.35f * ResolveWeightScale(weight) * geometryScale);
 
-            var material = CreateMaterial("QuestSummonCoreFlareMaterial", color, true);
+            var material = CreateSummonMaterial("QuestSummonCoreFlareMaterial", color);
             QuestCardProxy.ConfigureRenderer(flare.GetComponent<MeshRenderer>(), material);
             RegisterPresentationTransient(flare, material);
 
@@ -2929,7 +2930,7 @@ namespace MDPro3
             var root = new GameObject("QuestSynchroTuningStars");
             SetQuestOverlayLayer(root);
             root.transform.SetParent(presentationRoot, true);
-            var material = CreateMaterial("QuestSynchroTuningStarMaterial", color, true);
+            var material = CreateSummonMaterial("QuestSynchroTuningStarMaterial", color);
             RegisterPresentationTransient(root, material);
 
             const int count = 8;
@@ -3028,7 +3029,7 @@ namespace MDPro3
             var root = new GameObject("QuestXyzOrbitingMotes");
             SetQuestOverlayLayer(root);
             root.transform.SetParent(presentationRoot, true);
-            var material = CreateMaterial("QuestXyzOrbitingMoteMaterial", color, true);
+            var material = CreateSummonMaterial("QuestXyzOrbitingMoteMaterial", color);
             RegisterPresentationTransient(root, material);
 
             const int count = 5;
@@ -3235,7 +3236,7 @@ namespace MDPro3
             line.endWidth = width;
             line.startColor = color;
             line.endColor = color;
-            material = CreateMaterial(name + "Material", color, true);
+            material = CreateSummonMaterial(name + "Material", color);
             line.material = material;
             RegisterPresentationTransient(lineObject, material);
             return line;
@@ -5053,6 +5054,22 @@ namespace MDPro3
                 material.renderQueue = (int)RenderQueue.Geometry;
             }
 
+            return material;
+        }
+
+        private static Material CreateSummonMaterial(string name, Color color)
+        {
+            var material = CreateMaterial(name, color, true);
+            material.renderQueue = (int)RenderQueue.Transparent + 20;
+            if (material.HasProperty("_SrcBlend"))
+                material.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            if (material.HasProperty("_DstBlend"))
+                material.SetFloat("_DstBlend", (float)BlendMode.One);
+            if (material.HasProperty("_ZWrite"))
+                material.SetFloat("_ZWrite", 0f);
+            material.DisableKeyword("_ALPHABLEND_ON");
+            material.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            material.EnableKeyword("_ALPHAPREMULTIPLY_ON");
             return material;
         }
 
