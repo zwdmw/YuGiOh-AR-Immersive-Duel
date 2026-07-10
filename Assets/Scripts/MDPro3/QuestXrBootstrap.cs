@@ -329,6 +329,12 @@ namespace MDPro3
         private EventSystem questPointerEventSystem;
         private GameObject questHoveredUi;
         private GameObject questPressedUi;
+        private TMP_InputField questActiveTmpInputField;
+        private InputField questActiveLegacyInputField;
+        private TouchScreenKeyboard questFallbackKeyboard;
+        private string questTextInputOriginalText = string.Empty;
+        private float questTextInputActivatedAt;
+        private bool questTextInputFallbackAttempted;
         private bool lastQuestPointerPressed;
         private bool questPointerEligibleForClick;
         private bool suppressPointerUntilReleased;
@@ -960,6 +966,7 @@ namespace MDPro3
         {
 #if !UNITY_EDITOR && UNITY_ANDROID
             UpdateQuestInputRecovery();
+            UpdateQuestTextInput();
             CalibrateTrackingOriginIfReady();
             RecalibrateTrackingOriginWhenUserPresenceAppears();
             ConfigureFloorTrackingOrigin();
@@ -1050,6 +1057,7 @@ namespace MDPro3
         private void OnDestroy()
         {
 #if !UNITY_EDITOR && UNITY_ANDROID
+            EndQuestTextInput(false, false);
             if (activeInstance == this)
                 activeInstance = null;
             QuestDuelNativeUi.UiVisibilityChanged -= HandleQuestNativeUiVisibilityChanged;
@@ -12564,6 +12572,7 @@ namespace MDPro3
                     if (questPointerEligibleForClick && !canExecuteLockedDuelAction)
                     {
                         ExecuteEvents.Execute(questPressedUi, questPointerEventData, ExecuteEvents.pointerClickHandler);
+                        TryActivateQuestTextInput(questPressedUi);
                         if (questPressedUi != lastLoggedQuestClickedUi)
                         {
                             Debug.LogFormat("Quest XR UI click: {0} screen=({1:F0},{2:F0})",
@@ -12594,6 +12603,169 @@ namespace MDPro3
             }
 
             lastQuestPointerPressed = pressed;
+        }
+
+        private bool TryActivateQuestTextInput(GameObject target)
+        {
+            var tmpInput = target == null ? null : target.GetComponent<TMP_InputField>()
+                ?? target.GetComponentInParent<TMP_InputField>()
+                ?? target.GetComponentInChildren<TMP_InputField>(true);
+            var legacyInput = tmpInput != null || target == null ? null : target.GetComponent<InputField>()
+                ?? target.GetComponentInParent<InputField>()
+                ?? target.GetComponentInChildren<InputField>(true);
+            if (tmpInput == null && legacyInput == null)
+            {
+                if (questActiveTmpInputField != null || questActiveLegacyInputField != null)
+                    EndQuestTextInput(true, false);
+                return false;
+            }
+
+            EndQuestTextInput(true, false);
+            questActiveTmpInputField = tmpInput;
+            questActiveLegacyInputField = legacyInput;
+            questTextInputOriginalText = tmpInput != null ? tmpInput.text : legacyInput.text;
+            questTextInputActivatedAt = Time.unscaledTime;
+            questTextInputFallbackAttempted = false;
+
+            if (tmpInput != null)
+            {
+                tmpInput.shouldHideMobileInput = false;
+                tmpInput.shouldHideSoftKeyboard = false;
+                tmpInput.Select();
+                tmpInput.ActivateInputField();
+                tmpInput.caretPosition = tmpInput.text == null ? 0 : tmpInput.text.Length;
+            }
+            else
+            {
+                legacyInput.shouldHideMobileInput = false;
+                legacyInput.Select();
+                legacyInput.ActivateInputField();
+                legacyInput.caretPosition = legacyInput.text == null ? 0 : legacyInput.text.Length;
+            }
+
+            Debug.LogFormat(
+                "Quest text input activated. Type={0}, Name={1}, KeyboardSupported={2}, CharacterLimit={3}",
+                tmpInput != null ? "TMP" : "Legacy",
+                target.name,
+                TouchScreenKeyboard.isSupported,
+                tmpInput != null ? tmpInput.characterLimit : legacyInput.characterLimit);
+            return true;
+        }
+
+        private void UpdateQuestTextInput()
+        {
+            if (questActiveTmpInputField == null && questActiveLegacyInputField == null)
+                return;
+            if ((questActiveTmpInputField != null && !questActiveTmpInputField.gameObject.activeInHierarchy)
+                || (questActiveLegacyInputField != null && !questActiveLegacyInputField.gameObject.activeInHierarchy))
+            {
+                EndQuestTextInput(false, false);
+                return;
+            }
+
+            var keyboard = questActiveTmpInputField != null
+                ? questActiveTmpInputField.touchScreenKeyboard
+                : questActiveLegacyInputField.touchScreenKeyboard;
+            if (keyboard == null)
+                keyboard = questFallbackKeyboard;
+            if (keyboard == null
+                && TouchScreenKeyboard.isSupported
+                && !questTextInputFallbackAttempted
+                && Time.unscaledTime - questTextInputActivatedAt >= 0.25f)
+            {
+                questTextInputFallbackAttempted = true;
+                questFallbackKeyboard = OpenQuestFallbackKeyboard();
+                keyboard = questFallbackKeyboard;
+                Debug.LogFormat(
+                    "Quest text input fallback keyboard requested. Created={0}",
+                    keyboard != null);
+            }
+
+            if (keyboard == null)
+                return;
+            if (ReferenceEquals(keyboard, questFallbackKeyboard))
+                ApplyQuestFallbackKeyboardText(keyboard.text);
+
+            switch (keyboard.status)
+            {
+                case TouchScreenKeyboard.Status.Done:
+                    if (ReferenceEquals(keyboard, questFallbackKeyboard))
+                        ApplyQuestFallbackKeyboardText(keyboard.text);
+                    EndQuestTextInput(true, false);
+                    break;
+                case TouchScreenKeyboard.Status.Canceled:
+                    EndQuestTextInput(true, true);
+                    break;
+                case TouchScreenKeyboard.Status.LostFocus:
+                    if (ReferenceEquals(keyboard, questFallbackKeyboard))
+                        ApplyQuestFallbackKeyboardText(keyboard.text);
+                    EndQuestTextInput(true, false);
+                    break;
+            }
+        }
+
+        private TouchScreenKeyboard OpenQuestFallbackKeyboard()
+        {
+            if (questActiveTmpInputField != null)
+            {
+                var field = questActiveTmpInputField;
+                return TouchScreenKeyboard.Open(
+                    field.text ?? string.Empty,
+                    field.keyboardType,
+                    field.inputType == TMP_InputField.InputType.AutoCorrect,
+                    field.lineType != TMP_InputField.LineType.SingleLine,
+                    field.inputType == TMP_InputField.InputType.Password,
+                    false,
+                    string.Empty,
+                    field.characterLimit);
+            }
+            if (questActiveLegacyInputField != null)
+            {
+                var field = questActiveLegacyInputField;
+                return TouchScreenKeyboard.Open(
+                    field.text ?? string.Empty,
+                    field.keyboardType,
+                    field.inputType == InputField.InputType.AutoCorrect,
+                    field.lineType != InputField.LineType.SingleLine,
+                    field.inputType == InputField.InputType.Password,
+                    false,
+                    string.Empty,
+                    field.characterLimit);
+            }
+            return null;
+        }
+
+        private void ApplyQuestFallbackKeyboardText(string value)
+        {
+            value = value ?? string.Empty;
+            if (questActiveTmpInputField != null && questActiveTmpInputField.text != value)
+            {
+                questActiveTmpInputField.text = value;
+                questActiveTmpInputField.caretPosition = value.Length;
+            }
+            else if (questActiveLegacyInputField != null && questActiveLegacyInputField.text != value)
+            {
+                questActiveLegacyInputField.text = value;
+                questActiveLegacyInputField.caretPosition = value.Length;
+            }
+        }
+
+        private void EndQuestTextInput(bool deactivateField, bool restoreOriginalText)
+        {
+            if (restoreOriginalText)
+                ApplyQuestFallbackKeyboardText(questTextInputOriginalText);
+            if (deactivateField)
+            {
+                questActiveTmpInputField?.DeactivateInputField();
+                questActiveLegacyInputField?.DeactivateInputField();
+            }
+            if (questFallbackKeyboard != null && questFallbackKeyboard.active)
+                questFallbackKeyboard.active = false;
+            questFallbackKeyboard = null;
+            questActiveTmpInputField = null;
+            questActiveLegacyInputField = null;
+            questTextInputOriginalText = string.Empty;
+            questTextInputFallbackAttempted = false;
         }
 
         private void ResetDirectUiPointerState()
