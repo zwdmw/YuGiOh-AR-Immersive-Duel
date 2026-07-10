@@ -57,6 +57,13 @@ namespace MDPro3
 
         GameObject field0;
         GameObject field1;
+        public string QuestFieldNearAssetName => field0 == null ? string.Empty : field0.name;
+        public string QuestFieldFarAssetName => field1 == null ? string.Empty : field1.name;
+        public string QuestFieldNearResourcePath { get; private set; } = string.Empty;
+        public string QuestFieldFarResourcePath { get; private set; } = string.Empty;
+        public string QuestFieldNearItemCode { get; private set; } = string.Empty;
+        public string QuestFieldFarItemCode { get; private set; } = string.Empty;
+        public string QuestFieldSelectionSource { get; private set; } = string.Empty;
         GameObject grave0;
         GameObject grave1;
         GameObject stand0;
@@ -596,6 +603,11 @@ namespace MDPro3
             messagePass = false;
             mate0Random = false;
             mate1Random = false;
+            QuestFieldNearResourcePath = string.Empty;
+            QuestFieldFarResourcePath = string.Empty;
+            QuestFieldNearItemCode = string.Empty;
+            QuestFieldFarItemCode = string.Empty;
+            QuestFieldSelectionSource = string.Empty;
             deck = null;
             var deckName = Config.Get("DeckInUse", "");
             if (condition == Condition.Duel && inAi == false && File.Exists(Program.deckPath + deckName + Program.ydkExpansion))
@@ -725,21 +737,46 @@ namespace MDPro3
             #endregion
 
             #region ³¡µØ
-            var path = Program.items.GetPathByCode(
-                Config.Get(condition.ToString() + "Field0", 
-                Program.items.mats[0].id.ToString()), Items.ItemType.Mat);
-            if (deck != null && !Config.GetBool("OverrideDeckAppearance", false))
-                path = Program.items.GetPathByCode(deck.Field.ToString(), Items.ItemType.Mat);
-            path = "MasterDuel/" + path;
-            var enumerator = ABLoader.LoadFromFileAsync(path + "_near");
+            var defaultFieldCode = Program.items.mats[0].id.ToString();
+            var configuredNearFieldCode = Config.Get(condition.ToString() + "Field0", defaultFieldCode);
+            var configuredFarFieldCode = Config.Get(condition.ToString() + "Field1", defaultFieldCode);
+            var overrideDeckAppearance = Config.GetBool("OverrideDeckAppearance", false);
+            QuestFieldNearItemCode = deck != null && !overrideDeckAppearance
+                ? deck.Field.ToString()
+                : configuredNearFieldCode;
+            QuestFieldFarItemCode = configuredFarFieldCode;
+            QuestFieldSelectionSource = deck != null && !overrideDeckAppearance
+                ? "deck"
+                : configuredNearFieldCode == Items.randomCode.ToString()
+                    ? "duel-random"
+                    : "duel-fixed";
+
+            var path = Program.items.GetPathByCode(QuestFieldNearItemCode, Items.ItemType.Mat);
+            QuestFieldNearResourcePath = "MasterDuel/" + path + "_near";
+            path = Program.items.GetPathByCode(QuestFieldFarItemCode, Items.ItemType.Mat, 1);
+            QuestFieldFarResourcePath = "MasterDuel/" + path + "_far";
+            Debug.LogFormat(
+                "Duel field selection resolved. Condition={0}, Source={1}, Deck={2}, DeckExists={3}, DeckField={4}, OverrideDeckAppearance={5}, ConfigNear={6}, ConfigFar={7}, SelectedNear={8}, SelectedFar={9}, NearPath={10}, FarPath={11}",
+                condition,
+                QuestFieldSelectionSource,
+                string.IsNullOrEmpty(deckName) ? "<empty>" : deckName,
+                deck != null,
+                deck == null ? "<none>" : deck.Field.ToString(),
+                overrideDeckAppearance,
+                configuredNearFieldCode,
+                configuredFarFieldCode,
+                QuestFieldNearItemCode,
+                QuestFieldFarItemCode,
+                QuestFieldNearResourcePath,
+                QuestFieldFarResourcePath);
+
+            var enumerator = ABLoader.LoadFromFileAsync(QuestFieldNearResourcePath);
             while (enumerator.MoveNext())
                 yield return null;
             field0 = enumerator.Current;
             field0.transform.SetParent(Program.instance.container_3D, false);
 
-            enumerator = ABLoader.LoadFromFileAsync("MasterDuel/" + 
-                Program.items.GetPathByCode(Config.Get(condition.ToString() + "Field1", 
-                Program.items.mats[0].id.ToString()), Items.ItemType.Mat, 1) + "_far");
+            enumerator = ABLoader.LoadFromFileAsync(QuestFieldFarResourcePath);
             while (enumerator.MoveNext())
                 yield return null;
             field1 = enumerator.Current;

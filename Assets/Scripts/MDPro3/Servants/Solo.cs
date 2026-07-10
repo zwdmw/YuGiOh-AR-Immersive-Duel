@@ -49,6 +49,9 @@ namespace MDPro3
         private IList<BotInfo> bots = new List<BotInfo>();
         public static Condition condition;
         const string windbotDialogsPath = "Data/Windbot/Dialogs/";
+        const string a35DefaultCommand = "Name=A35 Deck=Lucky Dialog=default A35=1 A35TimeoutMs=600 A35RandomDeckZip=DeckPools/usable_decks.zip A35RandomDeckName=A35RandomQuest";
+        const string a35DefaultRandomDeckZip = "DeckPools/usable_decks.zip";
+        const string a35DefaultRandomDeckName = "A35RandomQuest";
 
         #region Servant
         public override void Initialize()
@@ -223,7 +226,22 @@ namespace MDPro3
         {
             BotInfo bot = bots[aiCode];
             string aiCommand = bot.command;
-            if (diyDeck)
+            Match match = Regex.Match(aiCommand, "Random=(\\w+)");
+            if (match.Success)
+            {
+                string randomFlag = match.Groups[1].Value;
+                string command = GetRandomBot(randomFlag);
+                if (command != string.Empty)
+                    aiCommand = command;
+            }
+            bool deckPreparedFromZip = false;
+            if (A35RandomDeckZipProvider.HasRandomDeckZipCommand(aiCommand))
+            {
+                if (!TryAppendA35RandomDeck(ref aiCommand))
+                    return string.Empty;
+                deckPreparedFromZip = true;
+            }
+            if (!deckPreparedFromZip && diyDeck)
             {
                 string selectedDeck = GetAIDeck();
                 if (!File.Exists(Program.deckPath + selectedDeck + Program.ydkExpansion))
@@ -233,15 +251,111 @@ namespace MDPro3
                 }
                 aiCommand += " DeckFile=\"" + selectedDeck + "\"";
             }
-            Match match = Regex.Match(aiCommand, "Random=(\\w+)");
-            if (match.Success)
+            return EnsureA35DecisionUrl(aiCommand);
+        }
+        private string EnsureA35DecisionUrl(string aiCommand)
+        {
+            if (string.IsNullOrEmpty(aiCommand) || !Regex.IsMatch(aiCommand, @"(?:^|\s)A35=1(?:\s|$)") || Regex.IsMatch(aiCommand, @"(?:^|\s)A35Url="))
+                return aiCommand;
+
+            string url = GetA35DecisionUrl();
+            if (string.IsNullOrEmpty(url))
+                return aiCommand;
+
+            Debug.LogFormat("Solo.GetWindBotCommand A35Url={0}", url);
+            return aiCommand + " A35Url=\"" + url + "\"";
+        }
+        private string GetA35DecisionUrl()
+        {
+#if !UNITY_EDITOR && UNITY_ANDROID
+            return A35QuestDecisionServer.EnsureStarted();
+#else
+            return Config.Get("A35QuestUrl", "http://127.0.0.1:10099/choose");
+#endif
+        }
+        private bool TryAppendA35RandomDeck(ref string aiCommand)
+        {
+            string deckName;
+            string selectedEntry;
+            string error;
+            if (!A35RandomDeckZipProvider.TryPrepareDeckFromCommand(aiCommand, out deckName, out selectedEntry, out error))
             {
-                string randomFlag = match.Groups[1].Value;
-                string command = GetRandomBot(randomFlag);
-                if (command != string.Empty)
-                    aiCommand = command;
+                MessageManager.Cast("A35 random deck failed: " + error);
+                Debug.LogWarning("Solo.GetWindBotCommand A35 random deck failed: " + error);
+                return false;
             }
-            return aiCommand;
+
+            aiCommand = SetCommandOption(aiCommand, "DeckFile", deckName);
+            Debug.LogFormat("Solo.GetWindBotCommand A35 random deck selected: {0}", selectedEntry);
+            return true;
+        }
+        private string GetA35CommandForSoloDiyDeck()
+        {
+            string aiCommand = GetA35TemplateCommand();
+            string selectedDeck;
+            if (TryGetSelectedAIDeck(out selectedDeck))
+            {
+                aiCommand = RemoveCommandOption(aiCommand, "A35RandomDeckZip");
+                aiCommand = RemoveCommandOption(aiCommand, "A35RandomDeckName");
+                aiCommand = SetCommandOption(aiCommand, "DeckFile", selectedDeck);
+                Debug.LogFormat("Solo.GetA35CommandForSoloDiyDeck selected deck={0}", selectedDeck);
+                return EnsureA35DecisionUrl(aiCommand);
+            }
+
+            aiCommand = EnsureCommandOption(aiCommand, "A35RandomDeckZip", a35DefaultRandomDeckZip);
+            aiCommand = EnsureCommandOption(aiCommand, "A35RandomDeckName", a35DefaultRandomDeckName);
+            if (!TryAppendA35RandomDeck(ref aiCommand))
+                return string.Empty;
+
+            Debug.Log("Solo.GetA35CommandForSoloDiyDeck no valid selected deck, using random zip deck.");
+            return EnsureA35DecisionUrl(aiCommand);
+        }
+        private bool TryGetSelectedAIDeck(out string selectedDeck)
+        {
+            selectedDeck = GetAIDeck();
+            if (string.IsNullOrWhiteSpace(selectedDeck))
+                return false;
+
+            selectedDeck = selectedDeck.Trim();
+            if (selectedDeck == "@ui")
+                return false;
+            if (selectedDeck.EndsWith(Program.ydkExpansion, StringComparison.OrdinalIgnoreCase))
+                selectedDeck = selectedDeck.Substring(0, selectedDeck.Length - Program.ydkExpansion.Length);
+
+            return File.Exists(Program.deckPath + selectedDeck + Program.ydkExpansion);
+        }
+        private string GetA35TemplateCommand()
+        {
+            foreach (var bot in bots)
+            {
+                if (bot != null && Regex.IsMatch(bot.command ?? string.Empty, @"(?:^|\s)A35=1(?:\s|$)", RegexOptions.IgnoreCase))
+                    return bot.command;
+            }
+            return a35DefaultCommand;
+        }
+        private string EnsureCommandOption(string command, string key, string value)
+        {
+            if (Regex.IsMatch(command ?? string.Empty, @"(?:^|\s)" + Regex.Escape(key) + @"=", RegexOptions.IgnoreCase))
+                return command;
+            return SetCommandOption(command, key, value);
+        }
+        private string SetCommandOption(string command, string key, string value)
+        {
+            command = RemoveCommandOption(command, key);
+            if (!string.IsNullOrWhiteSpace(command))
+                command += " ";
+            return command + key + "=\"" + SanitizeCommandValue(value) + "\"";
+        }
+        private string RemoveCommandOption(string command, string key)
+        {
+            if (string.IsNullOrWhiteSpace(command))
+                return string.Empty;
+            string pattern = @"(?:^|\s)" + Regex.Escape(key) + @"=(?:""[^""]*""|'[^']*'|\S+)";
+            return Regex.Replace(command, pattern, string.Empty, RegexOptions.IgnoreCase).Trim();
+        }
+        private string SanitizeCommandValue(string value)
+        {
+            return (value ?? string.Empty).Replace("\"", string.Empty).Trim();
         }
         public void OnPlay()
         {
@@ -264,7 +378,7 @@ namespace MDPro3
         public void StartAIForSolo(int aiCode, bool diyDeck)
         {
             Debug.LogFormat("Solo.StartAIForSolo aiCode={0}, diyDeck={1}", aiCode, diyDeck);
-            string aiCommand = GetWindBotCommand(aiCode, diyDeck);
+            string aiCommand = diyDeck ? GetA35CommandForSoloDiyDeck() : GetWindBotCommand(aiCode, diyDeck);
             if (!string.IsNullOrEmpty(aiCommand))
                 Launch(aiCommand, toggleLockHand.isOn, toggleNoCheck.isOn, toggleNoShuffle.isOn);
             else
@@ -368,6 +482,21 @@ namespace MDPro3
                 inputPort.text = port;
                 portNumber = 7911;
             }
+            if (!TryFindAvailableSoloPort(portNumber, out var selectedPort))
+            {
+                Debug.LogWarningFormat("Solo.Launch no available port near: {0}", portNumber);
+                MessageManager.messageFromSubString = InterString.Get("端口被占用， 请尝试修改端口后再尝试。端口号应大于0，小于65535。");
+                return;
+            }
+
+            if (selectedPort != portNumber)
+            {
+                Debug.LogWarningFormat("Solo.Launch port {0} unavailable, auto switched to {1}", portNumber, selectedPort);
+                portNumber = selectedPort;
+                port = selectedPort.ToString();
+                inputPort.text = port;
+            }
+
             Debug.LogFormat("Solo.Launch port={0}, lockHand={1}, noCheck={2}, noShuffle={3}, command={4}", port, lockHand, noCheck, noShuffle, command);
 
             string lp = inputLP.text;
@@ -380,24 +509,33 @@ namespace MDPro3
             if (string.IsNullOrEmpty(draw) /*|| draw == "0"*/)
                 draw = "5";
             string args = port + " -1 5 0 F " + (noCheck ? "T " : "F ") + (noShuffle ? "T " : "F ") + lp + " " + hand + " " + draw + " 0 0";
-            if (TcpHelper.IsPortAvailable(portNumber))
-            {
-                Debug.LogFormat("Solo.Launch starting local server args={0}", args);
-                YgoServer.StartServer(args);
-                Room.fromSolo = true;
-                if (lockHand)
-                    Room.soloLockHand = true;
-                else
-                    Room.soloLockHand = false;
-                Room.fromLocalHost = false;
-
-                TcpHelper.LinkStart("127.0.0.1", Config.Get("DuelPlayerName0", "@ui"), port, string.Empty, true, () => StartWindBot(command, "127.0.0.1", port, string.Empty, lockHand, 0));
-            }
+            Debug.LogFormat("Solo.Launch starting local server args={0}", args);
+            YgoServer.StartServer(args);
+            Room.fromSolo = true;
+            if (lockHand)
+                Room.soloLockHand = true;
             else
+                Room.soloLockHand = false;
+            Room.fromLocalHost = false;
+
+            TcpHelper.LinkStart("127.0.0.1", Config.Get("DuelPlayerName0", "@ui"), port, string.Empty, true, () => StartWindBot(command, "127.0.0.1", port, string.Empty, lockHand, 0));
+        }
+
+
+        private bool TryFindAvailableSoloPort(int preferredPort, out int selectedPort)
+        {
+            selectedPort = preferredPort;
+            int start = Math.Max(1, Math.Min(65535, preferredPort));
+            for (int portCandidate = start; portCandidate <= 65535; portCandidate++)
             {
-                Debug.LogWarningFormat("Solo.Launch port unavailable: {0}", port);
-                MessageManager.messageFromSubString = InterString.Get("端口被占用， 请尝试修改端口后再尝试。端口号应大于0，小于65535。");
+                if (TcpHelper.IsPortAvailable(portCandidate))
+                {
+                    selectedPort = portCandidate;
+                    return true;
+                }
             }
+
+            return false;
         }
 
         public void SetAIDeck(string deckName)

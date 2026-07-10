@@ -11,6 +11,7 @@ namespace MDPro3
         private const string DebugFlagPath = "Data/quest_debug.flag";
         private const string AutoDuelFlagPath = "Data/quest_auto_duel.flag";
         private const string AutoCaptureFlagPath = "Data/quest_auto_capture.flag";
+        private const string DuelWorldFlagPath = "Data/quest_duel_world.flag";
         private const string DebugDirectory = "QuestDebug";
 
         private static bool initialized;
@@ -35,6 +36,27 @@ namespace MDPro3
         public static bool HasDebugViewYaw { get; private set; }
         public static float DebugViewScale { get; private set; } = 1f;
         public static bool HasDebugViewScale { get; private set; }
+        public static string DuelWorldMode { get; private set; } = "native";
+        public static string DebugFieldAsset { get; private set; }
+        public static bool UseMdproDuelWorld => string.Equals(DuelWorldMode, "mdpro", StringComparison.OrdinalIgnoreCase);
+        private static bool duelWorldModeExplicit;
+
+        public static string ToggleDuelWorldMode(bool persist)
+        {
+            var next = UseMdproDuelWorld ? "native" : "mdpro";
+            SetDuelWorldMode(next, explicitMode: true);
+            if (persist)
+                SaveDuelWorldMode();
+            Debug.LogFormat("Quest duel world mode toggled: {0}, persisted={1}", DuelWorldMode, persist);
+            return DuelWorldMode;
+        }
+
+        public static void SetDuelWorldModeAndSave(string mode)
+        {
+            SetDuelWorldMode(mode, explicitMode: true);
+            SaveDuelWorldMode();
+            Debug.LogFormat("Quest duel world mode set: {0}", DuelWorldMode);
+        }
 
         public static void Initialize()
         {
@@ -44,6 +66,7 @@ namespace MDPro3
                 ReadCommandLine();
             }
 
+            ReadConfigDefaults();
             ReadFlags();
             initialized = true;
             if (AutoEnterSolo || AutoDuelActions || AutoCapture || VerboseDiagnostics || EventLog || AutoFrameDuelView)
@@ -57,11 +80,13 @@ namespace MDPro3
             ReadFlag(DebugFlagPath, enableDebug: true);
             ReadFlag(AutoDuelFlagPath, autoDuel: true);
             ReadFlag(AutoCaptureFlagPath, autoCapture: true);
+            ReadFlag(DuelWorldFlagPath);
             ReadFlag(Path.Combine(DebugDirectory, "settings.flag"), enableDebug: true);
             ReadFlag(Path.Combine(DebugDirectory, "autoduel.flag"), autoDuel: true);
             ReadFlag(Path.Combine(DebugDirectory, "capture.flag"), autoCapture: true);
             ReadFlag(Path.Combine(DebugDirectory, "verbose.flag"), verbose: true);
             ReadFlag(Path.Combine(DebugDirectory, "frameview.flag"), frameView: true);
+            ReadFlag(Path.Combine(DebugDirectory, "duelworld.flag"));
         }
 
         public static void LogSummaryIfNeeded()
@@ -73,7 +98,7 @@ namespace MDPro3
 
             summaryLogged = true;
             Debug.LogFormat(
-                "Quest debug settings: enabled={0}, autoSolo={1}, autoActions={2}, autoCapture={3}, verbose={4}, eventLog={5}, autoFrameView={6}, view={7}, offset={8}, lookAt={9}, yaw={10}, scale={11}",
+                "Quest debug settings: enabled={0}, autoSolo={1}, autoActions={2}, autoCapture={3}, verbose={4}, eventLog={5}, autoFrameView={6}, view={7}, offset={8}, lookAt={9}, yaw={10}, scale={11}, duelWorld={12}",
                 Enabled,
                 AutoEnterSolo,
                 AutoDuelActions,
@@ -85,8 +110,27 @@ namespace MDPro3
                 HasDebugViewOffset ? DebugViewOffset.ToString() : "<preset>",
                 HasDebugViewLookAt ? DebugViewLookAt.ToString() : "<preset>",
                 HasDebugViewYaw ? DebugViewYawDegrees.ToString("F1", CultureInfo.InvariantCulture) : "<preset>",
-                HasDebugViewScale ? DebugViewScale.ToString("F2", CultureInfo.InvariantCulture) : "<preset>");
+                HasDebugViewScale ? DebugViewScale.ToString("F2", CultureInfo.InvariantCulture) : "<preset>",
+                DuelWorldMode);
             Debug.LogFormat("Quest debug fixture: {0}", FixtureName);
+        }
+
+        private static void ReadConfigDefaults()
+        {
+            if (duelWorldModeExplicit)
+                return;
+
+            try
+            {
+                if (Config.Have("QuestDuelWorldMode"))
+                    DuelWorldMode = NormalizeDuelWorldMode(Config.Get("QuestDuelWorldMode", "native"));
+                else
+                    DuelWorldMode = "native";
+            }
+            catch
+            {
+                DuelWorldMode = "native";
+            }
         }
 
         private static void ReadCommandLine()
@@ -134,6 +178,10 @@ namespace MDPro3
                         case "--quest-frame-duel-view":
                             Enabled = true;
                             AutoFrameDuelView = true;
+                            break;
+                        case "--quest-mdpro-duel-world":
+                            Enabled = true;
+                            SetDuelWorldMode("mdpro", explicitMode: true);
                             break;
                     }
                 }
@@ -313,6 +361,22 @@ namespace MDPro3
                         Enabled = true;
                         AutoFrameDuelView = true;
                         break;
+                    case "mdproworld":
+                    case "mdpro_world":
+                    case "mdprofield":
+                    case "mdpro_field":
+                    case "mdpro":
+                        Enabled = true;
+                        SetDuelWorldMode("mdpro", explicitMode: true);
+                        break;
+                    case "nativeworld":
+                    case "native_world":
+                    case "nativefield":
+                    case "native_field":
+                    case "native":
+                        Enabled = true;
+                        SetDuelWorldMode("native", explicitMode: true);
+                        break;
                 }
             }
         }
@@ -398,7 +462,64 @@ namespace MDPro3
                 return true;
             }
 
+            if (TryGetAssignmentValue(token, "--quest-field-asset=", out var fieldAsset)
+                || TryGetAssignmentValue(token, "fieldasset=", out fieldAsset)
+                || TryGetAssignmentValue(token, "field_asset=", out fieldAsset)
+                || TryGetAssignmentValue(token, "mdprofile=", out fieldAsset))
+            {
+                Enabled = true;
+                DebugFieldAsset = string.IsNullOrWhiteSpace(fieldAsset) ? string.Empty : fieldAsset.Trim();
+                return true;
+            }
+            if (TryGetAssignmentValue(token, "--quest-duel-world=", out var duelWorld)
+                || TryGetAssignmentValue(token, "duelworld=", out duelWorld)
+                || TryGetAssignmentValue(token, "duel_world=", out duelWorld)
+                || TryGetAssignmentValue(token, "fieldmode=", out duelWorld)
+                || TryGetAssignmentValue(token, "field_mode=", out duelWorld))
+            {
+                Enabled = true;
+                SetDuelWorldMode(duelWorld, explicitMode: true);
+                return true;
+            }
+
             return false;
+        }
+
+        private static void SetDuelWorldMode(string mode, bool explicitMode)
+        {
+            DuelWorldMode = NormalizeDuelWorldMode(mode);
+            duelWorldModeExplicit |= explicitMode;
+        }
+
+        private static void SaveDuelWorldMode()
+        {
+            try
+            {
+                Config.Set("QuestDuelWorldMode", DuelWorldMode);
+                Config.Save();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("Quest duel world mode save failed: " + ex.Message);
+            }
+        }
+
+        private static string NormalizeDuelWorldMode(string mode)
+        {
+            var normalized = string.IsNullOrWhiteSpace(mode)
+                ? "native"
+                : mode.Trim().ToLowerInvariant();
+            switch (normalized)
+            {
+                case "mdpro":
+                case "mdpro3":
+                case "masterduel":
+                case "master_duel":
+                case "legacy":
+                    return "mdpro";
+                default:
+                    return "native";
+            }
         }
 
         private static bool TryGetAssignmentValue(string token, string prefix, out string value)

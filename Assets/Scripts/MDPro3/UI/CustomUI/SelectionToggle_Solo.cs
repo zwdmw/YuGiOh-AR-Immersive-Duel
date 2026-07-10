@@ -16,7 +16,7 @@ namespace MDPro3.UI
         {
             base.Refresh();
             Manager.GetElement<TextMeshProUGUI>("Title").text = botInfo.name;
-            diyDeck = botInfo.command.Contains("Lucky");
+            diyDeck = botInfo.command.Contains("Lucky") && !MDPro3.A35RandomDeckZipProvider.HasRandomDeckZipCommand(botInfo.command);
 
             Manager.GetElement("NumBadge").SetActive(false);
             Manager.GetElement("TextClear").SetActive(false);

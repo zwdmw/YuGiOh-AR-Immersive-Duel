@@ -12,6 +12,12 @@ using UnityEngine.XR;
 
 namespace MDPro3
 {
+    public enum QuestDuelVisualProfile
+    {
+        Native,
+        MdproReplica
+    }
+
     public enum DuelPresentationKind
     {
         CardMoved,
@@ -592,6 +598,7 @@ namespace MDPro3
 
         private Camera xrCamera;
         private Transform worldAnchor;
+        private QuestDuelVisualProfile visualProfile;
         private Transform proxyRoot;
         private Transform pileRoot;
         private Transform presentationRoot;
@@ -642,10 +649,19 @@ namespace MDPro3
         private readonly List<Collider> cachedLegacyColliders = new List<Collider>();
         private readonly List<Canvas> cachedLegacyCanvases = new List<Canvas>();
 
-        public void Configure(Camera camera, Transform anchor)
+        public void Configure(Camera camera, Transform anchor, QuestDuelVisualProfile profile)
         {
             xrCamera = camera;
             worldAnchor = anchor;
+            if (visualProfile != profile)
+            {
+                visualProfile = profile;
+                ClearPresentationTransients();
+                ClearSelectionGuides();
+                ClearChainGuides();
+                DestroyAllProxies();
+                DestroyPresenterMaterials();
+            }
             EnsureRoot();
         }
 
@@ -1690,7 +1706,7 @@ namespace MDPro3
 
             if (proxyRoot == null)
             {
-                var rootObject = new GameObject("QuestNativeDuelVisibleLayer");
+                var rootObject = new GameObject("QuestDuelReplicaVisibleLayer");
                 SetQuestOverlayLayer(rootObject);
                 proxyRoot = rootObject.transform;
             }
@@ -1706,7 +1722,7 @@ namespace MDPro3
 
             if (pileRoot == null)
             {
-                var pileObject = new GameObject("QuestNativeDuelPiles");
+                var pileObject = new GameObject("QuestDuelReplicaPiles");
                 SetQuestOverlayLayer(pileObject);
                 pileRoot = pileObject.transform;
                 pileRoot.SetParent(proxyRoot, false);
@@ -1714,7 +1730,7 @@ namespace MDPro3
 
             if (presentationRoot == null)
             {
-                var presentationObject = new GameObject("QuestNativeDuelPresentation");
+                var presentationObject = new GameObject("QuestDuelReplicaPresentation");
                 SetQuestOverlayLayer(presentationObject);
                 presentationRoot = presentationObject.transform;
                 presentationRoot.SetParent(proxyRoot, false);
@@ -2613,7 +2629,7 @@ namespace MDPro3
             return worldAnchor == null ? local : worldAnchor.TransformPoint(local);
         }
 
-        private static Vector3 ResolveQuestGpsLocalPosition(GPS gps, GameCard card)
+        private Vector3 ResolveQuestGpsLocalPosition(GPS gps, GameCard card)
         {
             if (gps == null)
                 return Vector3.zero;
@@ -4006,7 +4022,7 @@ namespace MDPro3
             return false;
         }
 
-        private static Vector3 ResolveQuestCardLocalPosition(GameCard card)
+        private Vector3 ResolveQuestCardLocalPosition(GameCard card)
         {
             if (IsQuestVisibleExtraActionCard(card))
                 return ResolveQuestExtraActionCardLocalPosition(card);
@@ -4033,7 +4049,7 @@ namespace MDPro3
             return position;
         }
 
-        private static Vector3 ResolveQuestExtraActionCardLocalPosition(GameCard card)
+        private Vector3 ResolveQuestExtraActionCardLocalPosition(GameCard card)
         {
             var gps = new GPS
             {
@@ -4503,8 +4519,11 @@ namespace MDPro3
             FaceTextToCamera(pile.Label.transform);
         }
 
-        private static Vector3 ScaleQuestBoardPosition(Vector3 position)
+        private Vector3 ScaleQuestBoardPosition(Vector3 position)
         {
+            if (visualProfile == QuestDuelVisualProfile.MdproReplica)
+                return position;
+
             position.x *= QuestBoardScaleX;
             position.z *= QuestBoardScaleZ;
             return position;
@@ -4634,9 +4653,8 @@ namespace MDPro3
             if (renderer == null)
                 return false;
 
-            var changed = !renderer.forceRenderingOff || renderer.enabled;
+            var changed = !renderer.forceRenderingOff;
             renderer.forceRenderingOff = true;
-            renderer.enabled = false;
             return changed;
         }
 
@@ -4790,7 +4808,10 @@ namespace MDPro3
             if (cardSideMaterial != null)
                 return cardSideMaterial;
 
-            cardSideMaterial = CreateMaterial("QuestCardSideMaterial", new Color(0.035f, 0.038f, 0.043f, 1f), false);
+            var color = visualProfile == QuestDuelVisualProfile.MdproReplica
+                ? new Color(0.028f, 0.035f, 0.052f, 1f)
+                : new Color(0.035f, 0.038f, 0.043f, 1f);
+            cardSideMaterial = CreateMaterial("QuestCardSideMaterial", color, false);
             return cardSideMaterial;
         }
 
@@ -4799,7 +4820,10 @@ namespace MDPro3
             if (cardBackMaterial != null)
                 return cardBackMaterial;
 
-            cardBackMaterial = CreateMaterial("QuestCardBackMaterial", new Color(0.05f, 0.09f, 0.16f, 1f), false);
+            var color = visualProfile == QuestDuelVisualProfile.MdproReplica
+                ? new Color(0.035f, 0.055f, 0.105f, 1f)
+                : new Color(0.05f, 0.09f, 0.16f, 1f);
+            cardBackMaterial = CreateMaterial("QuestCardBackMaterial", color, false);
             ApplyTexture(cardBackMaterial, LoadPreferredCardBackTexture() ?? CreateQuestFallbackCardBackTexture());
             return cardBackMaterial;
         }
@@ -4809,7 +4833,10 @@ namespace MDPro3
             if (placeholderFaceMaterial != null)
                 return placeholderFaceMaterial;
 
-            placeholderFaceMaterial = CreateMaterial("QuestCardFacePlaceholderMaterial", new Color(0.18f, 0.16f, 0.11f, 1f), false);
+            var color = visualProfile == QuestDuelVisualProfile.MdproReplica
+                ? new Color(0.075f, 0.095f, 0.145f, 1f)
+                : new Color(0.18f, 0.16f, 0.11f, 1f);
+            placeholderFaceMaterial = CreateMaterial("QuestCardFacePlaceholderMaterial", color, false);
             return placeholderFaceMaterial;
         }
 
@@ -4818,7 +4845,10 @@ namespace MDPro3
             if (pileFaceMaterial != null)
                 return pileFaceMaterial;
 
-            pileFaceMaterial = CreateMaterial("QuestPileFaceMaterial", new Color(0.02f, 0.26f, 0.30f, 1f), false);
+            var color = visualProfile == QuestDuelVisualProfile.MdproReplica
+                ? new Color(0.055f, 0.16f, 0.34f, 1f)
+                : new Color(0.02f, 0.26f, 0.30f, 1f);
+            pileFaceMaterial = CreateMaterial("QuestPileFaceMaterial", color, false);
             return pileFaceMaterial;
         }
 
@@ -4837,7 +4867,10 @@ namespace MDPro3
             if (highlightMaterial != null)
                 return highlightMaterial;
 
-            highlightMaterial = CreateMaterial("QuestCardActionHighlightMaterial", new Color(0.15f, 1f, 0.62f, 0.36f), true);
+            var color = visualProfile == QuestDuelVisualProfile.MdproReplica
+                ? new Color(0.22f, 0.70f, 1f, 0.42f)
+                : new Color(0.15f, 1f, 0.62f, 0.36f);
+            highlightMaterial = CreateMaterial("QuestCardActionHighlightMaterial", color, true);
             return highlightMaterial;
         }
 
@@ -4846,7 +4879,10 @@ namespace MDPro3
             if (actionHighlightMaterial != null)
                 return actionHighlightMaterial;
 
-            actionHighlightMaterial = CreateMaterial("QuestCardPlayableHighlightMaterial", new Color(1f, 0.72f, 0.12f, 0.46f), true);
+            var color = visualProfile == QuestDuelVisualProfile.MdproReplica
+                ? new Color(0.30f, 0.78f, 1f, 0.50f)
+                : new Color(1f, 0.72f, 0.12f, 0.46f);
+            actionHighlightMaterial = CreateMaterial("QuestCardPlayableHighlightMaterial", color, true);
             return actionHighlightMaterial;
         }
 
@@ -4873,7 +4909,10 @@ namespace MDPro3
             if (powerLabelBackplateMaterial != null)
                 return powerLabelBackplateMaterial;
 
-            powerLabelBackplateMaterial = CreateMaterial("QuestPowerLabelBackplateMaterial", new Color(0.008f, 0.018f, 0.026f, 0.58f), true);
+            var color = visualProfile == QuestDuelVisualProfile.MdproReplica
+                ? new Color(0.012f, 0.035f, 0.075f, 0.72f)
+                : new Color(0.008f, 0.018f, 0.026f, 0.58f);
+            powerLabelBackplateMaterial = CreateMaterial("QuestPowerLabelBackplateMaterial", color, true);
             powerLabelBackplateMaterial.renderQueue = (int)RenderQueue.Transparent + PowerLabelBackplateRenderQueueOffset;
             return powerLabelBackplateMaterial;
         }

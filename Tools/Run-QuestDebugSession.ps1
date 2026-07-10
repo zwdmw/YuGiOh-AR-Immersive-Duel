@@ -7,6 +7,9 @@ param(
     [int]$ScreenshotIntervalSeconds = 20,
     [string]$FixtureName = "baseline-opening",
     [string]$ViewPreset = "field",
+    [ValidateSet("native", "mdpro")]
+    [string]$DuelWorldMode = "native",
+    [string]$FieldAsset = "",
     [string]$ViewOffset = "",
     [string]$ViewLookAt = "",
     [Nullable[double]]$ViewYaw = $null,
@@ -77,7 +80,7 @@ function Set-QuestDebugFlag {
 }
 
 function Clear-QuestDebugFlags {
-    Invoke-Adb shell "rm -f $remoteDebugRoot/settings.flag $remoteDebugRoot/autoduel.flag $remoteDebugRoot/capture.flag $remoteDebugRoot/verbose.flag $remoteDebugRoot/frameview.flag $remoteFilesRoot/Data/quest_debug.flag $remoteFilesRoot/Data/quest_auto_duel.flag $remoteFilesRoot/Data/quest_auto_capture.flag" | Out-Null
+    Invoke-Adb shell "rm -f $remoteDebugRoot/settings.flag $remoteDebugRoot/autoduel.flag $remoteDebugRoot/capture.flag $remoteDebugRoot/verbose.flag $remoteDebugRoot/frameview.flag $remoteDebugRoot/duelworld.flag $remoteFilesRoot/Data/quest_debug.flag $remoteFilesRoot/Data/quest_auto_duel.flag $remoteFilesRoot/Data/quest_auto_capture.flag $remoteFilesRoot/Data/quest_duel_world.flag" | Out-Null
 }
 
 function Save-QuestScreenshot {
@@ -204,6 +207,9 @@ function Write-QuestDebugSessionReport {
 
     $flowLines = Get-ImportantLogLines -Path $logForHighlights -Patterns @(
         "Quest debug settings",
+        "Quest Android duel field",
+        "duel field model layer",
+        "LegacyVisibleRenderers",
         "Quest debug auto solo",
         "Quest debug auto fixed opening hand",
         "Quest debug auto frame applied",
@@ -275,6 +281,8 @@ if (!$NoFrameView) { $flagTokens += "frameview" }
 if (!$NoAutoDuel) { $flagTokens += "autoduel" }
 if (!$NoAutoDuel -and !$NoAutoActions) { $flagTokens += "autoactions" }
 if (![string]::IsNullOrWhiteSpace($FixtureName)) { $flagTokens += "fixture=$FixtureName" }
+if (![string]::IsNullOrWhiteSpace($DuelWorldMode)) { $flagTokens += "duelworld=$DuelWorldMode" }
+if (![string]::IsNullOrWhiteSpace($FieldAsset)) { $flagTokens += "fieldasset=$FieldAsset" }
 if (!$NoFrameView -and ![string]::IsNullOrWhiteSpace($ViewPreset)) { $flagTokens += "view=$ViewPreset" }
 if (!$NoFrameView -and ![string]::IsNullOrWhiteSpace($ViewOffset)) { $flagTokens += "offset=$ViewOffset" }
 if (!$NoFrameView -and ![string]::IsNullOrWhiteSpace($ViewLookAt)) { $flagTokens += "lookat=$ViewLookAt" }
@@ -287,6 +295,7 @@ if (!$NoVerbose) { Set-QuestDebugFlag -Name "verbose.flag" -Content $flagContent
 if (!$NoAutoDuel) { Set-QuestDebugFlag -Name "autoduel.flag" -Content $flagContent }
 if (!$NoCapture) { Set-QuestDebugFlag -Name "capture.flag" -Content $flagContent }
 if (!$NoFrameView) { Set-QuestDebugFlag -Name "frameview.flag" -Content $flagContent }
+if (![string]::IsNullOrWhiteSpace($DuelWorldMode)) { Set-QuestDebugFlag -Name "duelworld.flag" -Content "duelworld=$DuelWorldMode" }
 Write-SessionLine "Debug flags set: $flagContent"
 
 Invoke-Adb logcat -c

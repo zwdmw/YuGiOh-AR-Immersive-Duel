@@ -83,6 +83,7 @@ namespace MDPro3
         public const string yrpExpansion = ".yrp";
         public const string yrp3dExpansion = ".yrp3d";
         private const string QuestDebugAutoDeckName = "QuestDebugAuto";
+        private const string QuestDebugPreviousDeckConfigKey = "QuestDebugPreviousDeckInUse";
         private static readonly int[] QuestDebugBaselineOpeningHandCodes =
         {
             7084129,
@@ -154,6 +155,10 @@ namespace MDPro3
             InitializeAllManagers();
             InitializeAllServants();
             QuestRuntimeDebugSettings.Initialize();
+            RecoverQuestDebugDeckSelectionIfNeeded();
+#if !UNITY_EDITOR && UNITY_ANDROID
+            A35QuestDecisionServer.StartIfNeeded();
+#endif
             ReadParams();
             StartCoroutine(ResourceSmokeTestAsync());
 #if !UNITY_EDITOR && UNITY_ANDROID
@@ -363,10 +368,12 @@ namespace MDPro3
 
         private string ApplyQuestDebugAutoSoloSetup()
         {
-            var previousDeckName = Config.Get("DeckInUse", string.Empty);
+            var previousDeckName = ResolveQuestDebugPreviousDeckName();
+            Config.Set(QuestDebugPreviousDeckConfigKey, previousDeckName ?? string.Empty);
             var deckReady = EnsureQuestDebugAutoDeck();
             if (deckReady)
                 Config.Set("DeckInUse", QuestDebugAutoDeckName);
+            Config.Save();
 
             if (solo.toggleLockHand != null)
                 solo.toggleLockHand.SetToggleOn(true);
@@ -404,11 +411,13 @@ namespace MDPro3
             var deadline = Time.realtimeSinceStartup + 60f;
             var readySent = false;
             var startSent = false;
+            var deckRestored = false;
             while (Time.realtimeSinceStartup < deadline)
             {
                 if (ocgcore != null && currentServant == ocgcore)
                 {
-                    RestoreQuestDebugPreviousDeck(previousDeckName, "duel-started");
+                    if (!deckRestored)
+                        RestoreQuestDebugPreviousDeck(previousDeckName, "duel-started");
                     yield break;
                 }
 
@@ -424,11 +433,18 @@ namespace MDPro3
                     {
                         room.OnReady();
                         readySent = true;
+                        RestoreQuestDebugPreviousDeck(previousDeckName, "deck-submitted");
+                        deckRestored = true;
                         Debug.LogFormat("Quest debug auto room ready sent. self={0}, host={1}", selfIndex, Room.isHost);
                     }
                     else if (selfReady)
                     {
                         readySent = true;
+                        if (!deckRestored)
+                        {
+                            RestoreQuestDebugPreviousDeck(previousDeckName, "already-ready");
+                            deckRestored = true;
+                        }
                     }
 
                     var opponentIndex = selfIndex == 0 ? 1 : 0;
@@ -447,17 +463,62 @@ namespace MDPro3
                 yield return new WaitForSecondsRealtime(0.25f);
             }
 
-            RestoreQuestDebugPreviousDeck(previousDeckName, "timeout");
+            if (!deckRestored)
+                RestoreQuestDebugPreviousDeck(previousDeckName, "timeout");
             Debug.LogWarning("Quest debug auto room advance timed out before duel start.");
         }
 
         private static void RestoreQuestDebugPreviousDeck(string previousDeckName, string reason)
         {
-            Config.Set("DeckInUse", previousDeckName ?? string.Empty);
+            var restoredDeckName = string.Equals(previousDeckName, QuestDebugAutoDeckName, StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : previousDeckName ?? string.Empty;
+            Config.Set("DeckInUse", restoredDeckName);
+            Config.Set(QuestDebugPreviousDeckConfigKey, string.Empty);
+            Config.Save();
             Debug.LogFormat(
                 "Quest debug auto deck restored. reason={0}, deck={1}",
                 reason,
-                string.IsNullOrEmpty(previousDeckName) ? "<empty>" : previousDeckName);
+                string.IsNullOrEmpty(restoredDeckName) ? "<empty>" : restoredDeckName);
+        }
+
+        private static string ResolveQuestDebugPreviousDeckName()
+        {
+            var currentDeckName = Config.Get("DeckInUse", string.Empty);
+            if (!string.Equals(currentDeckName, QuestDebugAutoDeckName, StringComparison.OrdinalIgnoreCase))
+                return currentDeckName;
+
+            var storedDeckName = Config.Get(QuestDebugPreviousDeckConfigKey, string.Empty);
+            return IsUsableQuestDeckName(storedDeckName) ? storedDeckName : string.Empty;
+        }
+
+        private static void RecoverQuestDebugDeckSelectionIfNeeded()
+        {
+            if (QuestRuntimeDebugSettings.AutoEnterSolo)
+                return;
+
+            var currentDeckName = Config.Get("DeckInUse", string.Empty);
+            if (!string.Equals(currentDeckName, QuestDebugAutoDeckName, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            var storedDeckName = Config.Get(QuestDebugPreviousDeckConfigKey, string.Empty);
+            if (IsUsableQuestDeckName(storedDeckName))
+            {
+                RestoreQuestDebugPreviousDeck(storedDeckName, "startup-recovery");
+                return;
+            }
+
+            Config.Set("DeckInUse", string.Empty);
+            Config.Set(QuestDebugPreviousDeckConfigKey, string.Empty);
+            Config.Save();
+            Debug.LogWarning("Quest debug deck was left selected without a recoverable previous deck; cleared DeckInUse instead of exposing the debug fixture in normal mode.");
+        }
+
+        private static bool IsUsableQuestDeckName(string deckName)
+        {
+            return !string.IsNullOrWhiteSpace(deckName)
+                && !string.Equals(deckName, QuestDebugAutoDeckName, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(deckPath + deckName + ydkExpansion);
         }
 
         private static bool EnsureQuestDebugAutoDeck()
@@ -901,6 +962,9 @@ namespace MDPro3
             Config.Save();
             ClearCache();
             YgoServer.StopServer();
+#if !UNITY_EDITOR && UNITY_ANDROID
+            A35QuestDecisionServer.Stop();
+#endif
             ZipHelper.Dispose();
             try
             {

@@ -130,7 +130,14 @@ namespace MDPro3.EditorTools
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
-            PlayerSettings.stripEngineCode = true;
+            // Runtime MDPro AssetBundles can reference engine modules that are not used by a scene directly.
+            // Stripping them makes AssetBundle deserialization fail before Quest can sanitize the loaded object.
+            PlayerSettings.stripEngineCode = false;
+#if UNITY_2021_2_OR_NEWER
+            PlayerSettings.SetManagedStrippingLevel(namedTarget, ManagedStrippingLevel.Minimal);
+#else
+            PlayerSettings.SetManagedStrippingLevel(BuildTargetGroup.Android, ManagedStrippingLevel.Minimal);
+#endif
             PlayerSettings.colorSpace = ColorSpace.Linear;
 
             if (string.IsNullOrWhiteSpace(PlayerSettings.productName))

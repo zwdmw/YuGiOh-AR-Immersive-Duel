@@ -181,7 +181,20 @@ namespace MDPro3.UI
                 if (path.StartsWith("WallPaperIcon"))
                     Config.Set("Wallpaper", itemID.ToString());
                 else
+                {
+                    if (Program.instance.appearance.condition == Appearance.Condition.Duel)
+                    {
+                        Config.SetBool("OverrideDeckAppearance", true);
+                        if (Appearance.player == "0")
+                        {
+                            var overrideToggle = Program.instance.appearance.Manager.GetElement<SelectionToggle>("ToggleOverwrite");
+                            if (overrideToggle != null)
+                                overrideToggle.SetToggleOn();
+                        }
+                    }
                     Config.Set(Program.instance.appearance.condition.ToString() + Appearance.currentContent + Appearance.player, itemID.ToString());
+                    Config.Save();
+                }
             }
 
             StartCoroutine(ShowDetailAsync());

@@ -1,0 +1,3 @@
+<linker>
+  <assembly fullname="Unity.VisualEffectGraph.Runtime" preserve="all" />
+</linker>
