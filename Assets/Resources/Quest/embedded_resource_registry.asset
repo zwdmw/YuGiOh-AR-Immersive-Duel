@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c669ba679afc44578aa1fa702535c775, type: 3}
+  m_Name: embedded_resource_registry
+  m_EditorClassIdentifier: 
+  entries:
+  - Key: ChatItemMe
+    Asset: {fileID: 5622760435461078286, guid: dcfc2b5ee4955ff4ab34c37e1bcff876, type: 3}
+  - Key: ChatItemOp
+    Asset: {fileID: 5622760435461078286, guid: cd4cb732ca0103e42a6a46056b4d77df, type: 3}
+  - Key: ChatItemSystem
+    Asset: {fileID: 8798733684312763164, guid: 379855939c2877c4bbd1a7d6d1e68bbb, type: 3}
+  - Key: Items
+    Asset: {fileID: 11400000, guid: b3d14bf1e85b69749a45e2e2b6dc16b8, type: 2}
+  - Key: ProfileFrame1030001_L
+    Asset: {fileID: 21300000, guid: 7b40b67eb89b7d34b850fa4e2a445e6f, type: 3}
+  - Key: ProfileIcon1010001_L
+    Asset: {fileID: 21300000, guid: ce506bd6e1a95c444a2255d83995e865, type: 3}
