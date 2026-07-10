@@ -6,11 +6,19 @@ namespace MDPro3
     {
         private Transform source;
         private Transform sourceRoot;
+        private Renderer sourceRenderer;
+        private Renderer targetRenderer;
 
-        public void Configure(Transform animatedSource, Transform animatedSourceRoot)
+        public void Configure(
+            Transform animatedSource,
+            Transform stableSourceRoot,
+            Renderer animatedSourceRenderer,
+            Renderer animatedTargetRenderer)
         {
             source = animatedSource;
-            sourceRoot = animatedSourceRoot;
+            sourceRoot = stableSourceRoot;
+            sourceRenderer = animatedSourceRenderer;
+            targetRenderer = animatedTargetRenderer;
             SyncTransform();
         }
 
@@ -27,6 +35,8 @@ namespace MDPro3
             transform.localPosition = sourceRoot.InverseTransformPoint(source.position);
             transform.localRotation = Quaternion.Inverse(sourceRoot.rotation) * source.rotation;
             transform.localScale = DivideVector3(source.lossyScale, sourceRoot.lossyScale);
+            if (sourceRenderer != null && targetRenderer != null)
+                targetRenderer.enabled = sourceRenderer.enabled && sourceRenderer.gameObject.activeInHierarchy;
         }
 
         private static Vector3 DivideVector3(Vector3 value, Vector3 divisor)

@@ -15,7 +15,7 @@ namespace MDPro3
         };
         private readonly int[] lifePhases = { 1, 1 };
         private QuestDuelFieldProfileData profile;
-        private Coroutine damageRecoveryCoroutine;
+        private readonly Coroutine[] damageRecoveryCoroutines = new Coroutine[2];
 
         public void Configure(GameObject nearField, GameObject farField, QuestDuelFieldProfileData fieldProfile)
         {
@@ -36,6 +36,8 @@ namespace MDPro3
         private void OnDisable()
         {
             DuelPresentationDirector.EventRaised -= HandlePresentationEvent;
+            CancelDamageRecovery(0);
+            CancelDamageRecovery(1);
         }
 
         private void HandlePresentationEvent(DuelPresentationEvent evt)
@@ -82,14 +84,15 @@ namespace MDPro3
 
             if (final || remainingLife <= 0)
             {
+                CancelDamageRecovery(0);
+                CancelDamageRecovery(1);
                 TriggerSide(side, "DamagePhase4ToEnd", "EndLose");
                 TriggerSide(1 - side, "EndWin");
                 return;
             }
 
-            if (damageRecoveryCoroutine != null)
-                StopCoroutine(damageRecoveryCoroutine);
-            damageRecoveryCoroutine = StartCoroutine(RestoreAfterDamage(side));
+            CancelDamageRecovery(side);
+            damageRecoveryCoroutines[side] = StartCoroutine(RestoreAfterDamage(side));
         }
 
         private IEnumerator RestoreAfterDamage(int side)
@@ -97,7 +100,17 @@ namespace MDPro3
             yield return new WaitForSecondsRealtime(0.72f);
             TriggerSide(side, "DamagePhaseToPhaseAll");
             TriggerSide(1 - side, "OtherSideDamagePhaseToPhaseAll");
-            damageRecoveryCoroutine = null;
+            damageRecoveryCoroutines[side] = null;
+        }
+
+        private void CancelDamageRecovery(int side)
+        {
+            if (side < 0 || side >= damageRecoveryCoroutines.Length)
+                return;
+            var coroutine = damageRecoveryCoroutines[side];
+            if (coroutine != null)
+                StopCoroutine(coroutine);
+            damageRecoveryCoroutines[side] = null;
         }
 
         private void TriggerAll(params string[] triggerNames)

@@ -3406,9 +3406,9 @@ namespace MDPro3
             if (cardPanelRect != null && cardPanelCanvas.gameObject.activeSelf)
             {
                 if (cardPanelCompactMode)
-                    PlacePanel(cardPanelRect, DuelWorldCenterOnGround + new Vector3(0f, 9.6f, -23.5f), CompactCardSelectorScale);
+                    PlacePanel(cardPanelRect, DuelWorldCenterOnGround + new Vector3(0f, 19.5f, -27.0f), CompactCardSelectorScale);
                 else
-                    PlacePanel(cardPanelRect, DuelWorldCenterOnGround + new Vector3(0f, 10.8f, -18f), CardSelectorScale);
+                    PlacePanel(cardPanelRect, DuelWorldCenterOnGround + new Vector3(0f, 18.0f, -22.0f), CardSelectorScale);
             }
             if (cardInfoRect != null && cardInfoCanvas.gameObject.activeSelf)
             {
@@ -3478,7 +3478,7 @@ namespace MDPro3
         private Vector3 ResolveOptionPanelPosition()
         {
             if (optionAnchorCard == null || optionAnchorCard.p == null)
-                return DuelWorldCenterOnGround + new Vector3(0f, 7.2f, -20f);
+                return DuelWorldCenterOnGround + new Vector3(0f, 16.8f, -24f);
 
             var position = GameCard.GetCardPosition(optionAnchorCard.p, optionAnchorCard, optionAnchorCard.overlayParent);
             position.x *= QuestBoardScaleX;

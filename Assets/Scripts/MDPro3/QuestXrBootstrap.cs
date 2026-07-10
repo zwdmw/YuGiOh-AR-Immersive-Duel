@@ -3157,8 +3157,8 @@ namespace MDPro3
             foreach (var collider in root.GetComponentsInChildren<Collider>(true))
                 if (collider != null)
                     collider.enabled = false;
-            foreach (var behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
-                if (behaviour != null)
+            foreach (var behaviour in root.GetComponentsInChildren<Behaviour>(true))
+                if (behaviour != null && !(behaviour is Animator))
                     behaviour.enabled = false;
             foreach (var particle in root.GetComponentsInChildren<ParticleSystem>(true))
                 if (particle != null)
@@ -3351,7 +3351,7 @@ namespace MDPro3
             var presentationAdapter = questDuelFieldSurface.AddComponent<QuestDuelFieldPresentationAdapter>();
             presentationAdapter.Configure(questNearField, questFarField, activeQuestDuelFieldProfile);
             Debug.LogFormat(
-                "Quest Android duel field model layer built. Renderers={0}, TexturedMaterials={1}, LocalBoundsCenter={2}, LocalBoundsSize={3}, LayerPos={4}, LayerScale={5}, SightlineOccluders={6}, Sources={7}",
+                "Quest Android duel field model layer built. Renderers={0}, TexturedMaterials={1}, LocalBoundsCenter={2}, LocalBoundsSize={3}, LayerPos={4}, LayerScale={5}, SightlineOccluders={6}, AnimatedProxies={7}, Sources={8}",
                 rendererCount,
                 CountTexturedMaterials(layer.transform),
                 modelBounds.center,
@@ -3359,6 +3359,7 @@ namespace MDPro3
                 layer.transform.localPosition,
                 layer.transform.localScale,
                 questDuelFieldOccluders.Count,
+                layer.GetComponentsInChildren<QuestDuelFieldAnimatedProxy>(true).Length,
                 selected.Length == 0 ? "<none>" : selected.ToString());
             return rendererCount;
         }
@@ -3437,7 +3438,7 @@ namespace MDPro3
                 {
                     clone.name += "_Animated";
                     clone.AddComponent<QuestDuelFieldAnimatedProxy>()
-                        .Configure(sourceRenderer.transform, source.transform);
+                        .Configure(sourceRenderer.transform, questDuelFieldRoot, sourceRenderer, renderer);
                 }
 
                 var localBounds = ConvertWorldBoundsToLocal(targetLayer, renderer.bounds);
