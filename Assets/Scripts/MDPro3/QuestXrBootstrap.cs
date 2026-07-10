@@ -198,14 +198,15 @@ namespace MDPro3
         private const float QuestWorldControlAxisSmoothing = 8f;
         private const float QuestWorldControlLogInterval = 3f;
         private const float QuestDuelInactiveResetDelay = 1.25f;
+        private const float QuestInitialDuelWorldScale = 1.45f;
+        private const float PointerRayDirectionSwitchMargin = 120f;
+        private const float PointerRayDirectionSwitchCooldown = 0.45f;
         private static readonly Quaternion DuelWorldFloorRotation = Quaternion.identity;
-        private static readonly Vector3 DuelEyePosition = new Vector3(0f, 24f, -54f);
+        private static readonly Vector3 DuelEyePosition = new Vector3(0f, 25f, -66f);
         private static readonly Vector3 DuelLookTarget = new Vector3(0f, DuelGroundY + 0.5f, -1.5f);
         private static readonly Vector3 DuelWorldCenterOnGround = new Vector3(0f, DuelGroundY, -1.5f);
         private static readonly Vector3 MdproReplicaLookTarget = new Vector3(0f, 1.0f, -2.8f);
-        private const float MdproReplicaVrDistanceScale = 0.56f;
-        private static readonly Vector3 MdproReplicaEyePosition = MdproReplicaLookTarget
-            + (CameraManager.mainCameraDefaultPosition - MdproReplicaLookTarget) * MdproReplicaVrDistanceScale;
+        private static readonly Vector3 MdproReplicaEyePosition = new Vector3(0f, 25f, -66f);
         private static readonly Vector3 QuestPreviewCutinDefaultOffset = new Vector3(0f, 18f, -18f);
         private static readonly Vector3 QuestPreviewMateDefaultOffset = new Vector3(25f, 0f, -14f);
         private static readonly InputFeatureUsage<Vector3> PointerPositionUsage = new InputFeatureUsage<Vector3>("PointerPosition");
@@ -267,6 +268,9 @@ namespace MDPro3
         private Material fallbackGridMaterial;
         private Material duelFloorMaterial;
         private Material duelArenaLineMaterial;
+        private Material questDuelHorizonMaterial;
+        private Texture2D questDuelHorizonTexture;
+        private GameObject questDuelHorizonFloor;
         private Material worldCanvasPanelMaterial;
         private Material uiRenderPanelMaterial;
         private Material uiRenderPanelBackdropMaterial;
@@ -282,6 +286,7 @@ namespace MDPro3
         private readonly List<QuestDuelFieldOccluder> questDuelFieldOccluders = new List<QuestDuelFieldOccluder>();
         private readonly HashSet<string> questDuelFieldUnavailableProfiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> questDuelFieldFallbackWarnings = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private QuestDuelFieldProfileData activeQuestDuelFieldProfile;
         private bool questDuelFieldLoadInProgress;
         private bool questDuelFieldLoadSucceeded;
         private string questDuelFieldBuiltMode;
@@ -405,7 +410,7 @@ namespace MDPro3
         private float lastDirectUiPointerExceptionLog;
         private float lastQuestWorldControlLog;
         private Vector3 questPlayerWorldOffset;
-        private float questDuelWorldScaleMultiplier = 1f;
+        private float questDuelWorldScaleMultiplier = QuestInitialDuelWorldScale;
         private bool questDuelWorldUserTransformInitialized;
         private Vector3 questDuelWorldUserAnchorPosition;
         private float questPlayerYawOffsetDegrees;
@@ -429,6 +434,10 @@ namespace MDPro3
         private float questPreviewRayDragDistance;
         private Vector2 questPreviewRayLastViewport;
         private Transform questPreviewRayDragTarget;
+        private bool controllerRayDirectionInitialized;
+        private bool controllerRayUsesBackDirection;
+        private bool controllerRayLastUsesAimPose;
+        private float controllerRayLastDirectionSwitchTime = -999f;
         private Transform questSelectedMatePreview;
         private bool questPreviewDeletePressedLastFrame;
         private bool questMainUiRecenterPressedLastFrame;
@@ -1069,6 +1078,10 @@ namespace MDPro3
                 Destroy(duelFloorMaterial);
             if (duelArenaLineMaterial != null)
                 Destroy(duelArenaLineMaterial);
+            if (questDuelHorizonMaterial != null)
+                Destroy(questDuelHorizonMaterial);
+            if (questDuelHorizonTexture != null)
+                Destroy(questDuelHorizonTexture);
             if (worldCanvasPanelMaterial != null)
                 Destroy(worldCanvasPanelMaterial);
             if (uiRenderPanelMaterial != null)
@@ -1804,6 +1817,7 @@ namespace MDPro3
             light.color = new Color(0.82f, 0.92f, 1f, 1f);
 
             CreateDuelMatteFloor();
+            CreateQuestDuelHorizonFloor();
 
             var half = (FallbackGridLineCount - 1) * 0.5f * FallbackGridSpacing;
             var y = 0.001f;
@@ -2458,7 +2472,7 @@ namespace MDPro3
                 hasMdproWorldFixedDiagnosticsSample = false;
                 lastMdproWorldFixedDiagnosticsLog = -999f;
                 questDuelWorldUserTransformInitialized = false;
-                questDuelWorldScaleMultiplier = 1f;
+                questDuelWorldScaleMultiplier = QuestInitialDuelWorldScale;
                 originalFieldHiddenContainer = null;
                 legacyResidueContainer = null;
                 SuppressLegacyDuelContainerImmediately(duelContainer);
@@ -2547,7 +2561,7 @@ namespace MDPro3
             lockedDuelContainerLocalPosition = duelContainer.localPosition;
             lockedDuelContainerLocalRotation = duelContainer.localRotation;
             lockedDuelContainerLocalScale = duelContainer.localScale;
-            questDuelWorldScaleMultiplier = 1f;
+            questDuelWorldScaleMultiplier = QuestInitialDuelWorldScale;
             questDuelWorldUserAnchorPosition = lockedDuelAnchorPosition;
             questDuelWorldUserTransformInitialized = true;
             hasMdproWorldFixedDiagnosticsSample = false;
@@ -2772,6 +2786,129 @@ namespace MDPro3
                     : ocgCore.QuestFieldFarResourcePath,
                 "_far",
                 QuestAndroidDuelFieldFarPath);
+
+            var pairMode = Config.Get("QuestFieldPairMode", "complete");
+            if (!string.Equals(pairMode, "mixed", StringComparison.OrdinalIgnoreCase))
+                farPath = BuildQuestPairedFieldPath(nearPath, "_near", "_far", farPath);
+        }
+
+        private void CreateQuestDuelHorizonFloor()
+        {
+            questDuelHorizonFloor = new GameObject("QuestDuelHorizonFloor");
+            questDuelHorizonFloor.name = "QuestDuelHorizonFloor";
+            SetQuestOverlayLayer(questDuelHorizonFloor);
+            questDuelHorizonFloor.transform.SetParent(fallbackEnvironmentRoot, false);
+            questDuelHorizonFloor.transform.localPosition = Vector3.zero;
+            questDuelHorizonFloor.transform.localRotation = Quaternion.identity;
+            questDuelHorizonFloor.transform.localScale = Vector3.one;
+
+            questDuelHorizonTexture = CreateQuestDuelHorizonTexture();
+            questDuelHorizonMaterial = CreateColorMaterial(
+                "Quest Duel Horizon Material",
+                new Color(0.022f, 0.032f, 0.044f, 1f),
+                false);
+            if (questDuelHorizonTexture != null)
+            {
+                if (questDuelHorizonMaterial.HasProperty("_BaseMap"))
+                    questDuelHorizonMaterial.SetTexture("_BaseMap", questDuelHorizonTexture);
+                if (questDuelHorizonMaterial.HasProperty("_MainTex"))
+                    questDuelHorizonMaterial.SetTexture("_MainTex", questDuelHorizonTexture);
+                questDuelHorizonMaterial.mainTexture = questDuelHorizonTexture;
+            }
+
+            const float outerWidth = 640f;
+            const float outerDepth = 640f;
+            const float floorThickness = 0.035f;
+            var openingWidth = QuestAndroidDuelFieldTargetWidth + 18f;
+            var openingDepth = QuestAndroidDuelFieldTargetDepth + 18f;
+            var sideWidth = Mathf.Max(1f, (outerWidth - openingWidth) * 0.5f);
+            var endDepth = Mathf.Max(1f, (outerDepth - openingDepth) * 0.5f);
+            var centerZ = DuelWorldCenterOnGround.z;
+            var floorY = DuelGroundY - 0.14f;
+
+            CreateQuestDuelHorizonFloorPart(
+                "QuestDuelHorizonFloorLeft",
+                new Vector3(-(openingWidth + sideWidth) * 0.5f, floorY, centerZ),
+                new Vector3(sideWidth, floorThickness, openingDepth));
+            CreateQuestDuelHorizonFloorPart(
+                "QuestDuelHorizonFloorRight",
+                new Vector3((openingWidth + sideWidth) * 0.5f, floorY, centerZ),
+                new Vector3(sideWidth, floorThickness, openingDepth));
+            CreateQuestDuelHorizonFloorPart(
+                "QuestDuelHorizonFloorNear",
+                new Vector3(0f, floorY, centerZ - (openingDepth + endDepth) * 0.5f),
+                new Vector3(outerWidth, floorThickness, endDepth));
+            CreateQuestDuelHorizonFloorPart(
+                "QuestDuelHorizonFloorFar",
+                new Vector3(0f, floorY, centerZ + (openingDepth + endDepth) * 0.5f),
+                new Vector3(outerWidth, floorThickness, endDepth));
+
+            Debug.LogFormat(
+                "Quest duel horizon ring created. Outer=({0:F1},{1:F1}), Opening=({2:F1},{3:F1}), Y={4:F3}",
+                outerWidth,
+                outerDepth,
+                openingWidth,
+                openingDepth,
+                floorY);
+            questDuelHorizonFloor.SetActive(false);
+        }
+
+        private void CreateQuestDuelHorizonFloorPart(string name, Vector3 localPosition, Vector3 localScale)
+        {
+            var part = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            part.name = name;
+            SetQuestOverlayLayer(part);
+            part.transform.SetParent(questDuelHorizonFloor.transform, false);
+            part.transform.localPosition = localPosition;
+            part.transform.localRotation = Quaternion.identity;
+            part.transform.localScale = localScale;
+            var collider = part.GetComponent<Collider>();
+            if (collider != null)
+                Destroy(collider);
+
+            var renderer = part.GetComponent<MeshRenderer>();
+            if (renderer != null)
+            {
+                renderer.sharedMaterial = questDuelHorizonMaterial;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+        }
+
+        private static Texture2D CreateQuestDuelHorizonTexture()
+        {
+            const int size = 128;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "QuestDuelHorizonTexture",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+                hideFlags = HideFlags.DontUnloadUnusedAsset
+            };
+            var colors = new Color32[size * size];
+            for (var y = 0; y < size; y += 1)
+            {
+                for (var x = 0; x < size; x += 1)
+                {
+                    var nx = (x / (float)(size - 1) - 0.5f) * 2f;
+                    var ny = (y / (float)(size - 1) - 0.5f) * 2f;
+                    var distance = Mathf.Clamp01(Mathf.Sqrt(nx * nx + ny * ny));
+                    var brightness = Mathf.Lerp(230f, 32f, Mathf.SmoothStep(0.18f, 1f, distance));
+                    var value = (byte)Mathf.RoundToInt(brightness);
+                    colors[y * size + x] = new Color32(value, value, value, 255);
+                }
+            }
+            texture.SetPixels32(colors);
+            texture.Apply(false, true);
+            return texture;
+        }
+
+        private static string BuildQuestPairedFieldPath(string sourcePath, string sourceSuffix, string targetSuffix, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath)
+                || !sourcePath.EndsWith(sourceSuffix, StringComparison.OrdinalIgnoreCase))
+                return fallback;
+            return sourcePath.Substring(0, sourcePath.Length - sourceSuffix.Length) + targetSuffix;
         }
 
         private static string ResolveQuestDuelFieldResourcePath(string assetName, string requiredSuffix, string fallback)
@@ -2823,6 +2960,8 @@ namespace MDPro3
                 requestedFarPath = QuestAndroidDuelFieldFarPath;
             }
             var requestedProfile = BuildQuestDuelFieldProfileKey(requestedMode, requestedNearPath, requestedFarPath);
+            activeQuestDuelFieldProfile = QuestDuelFieldProfileCatalog.Resolve(requestedNearPath, requestedFarPath);
+            ApplyQuestDuelFieldEnvironmentProfile();
             ClearQuestAndroidDuelFieldObjects();
 
             var fieldSelectionSource = Program.instance == null || Program.instance.ocgcore == null
@@ -3215,16 +3354,22 @@ namespace MDPro3
             return rendererCount;
         }
 
-        private static void ApplyMdproReplicaFieldLayout(Transform layer, Bounds modelBounds)
+        private void ApplyMdproReplicaFieldLayout(Transform layer, Bounds modelBounds)
         {
             if (layer == null)
                 return;
 
+            var profileOffset = activeQuestDuelFieldProfile == null
+                ? Vector3.zero
+                : activeQuestDuelFieldProfile.LocalOffset;
+            var profileRotation = activeQuestDuelFieldProfile == null
+                ? Vector3.zero
+                : activeQuestDuelFieldProfile.LocalEulerAngles;
             layer.localPosition = new Vector3(
                 DuelWorldCenterOnGround.x - modelBounds.center.x,
                 0f,
-                DuelWorldCenterOnGround.z - modelBounds.center.z);
-            layer.localRotation = Quaternion.identity;
+                DuelWorldCenterOnGround.z - modelBounds.center.z) + profileOffset;
+            layer.localRotation = Quaternion.Euler(profileRotation);
             layer.localScale = Vector3.one;
         }
 
@@ -3856,7 +4001,7 @@ namespace MDPro3
             }
         }
 
-        private static bool IsQuestAndroidDuelFieldModelRendererAllowed(
+        private bool IsQuestAndroidDuelFieldModelRendererAllowed(
             Renderer renderer,
             Transform sourceRoot,
             string sourceName,
@@ -3870,6 +4015,9 @@ namespace MDPro3
             var localPath = path.ToLowerInvariant();
             normalizedPath = (sourceName + "/" + path).ToLowerInvariant();
             if (IsQuestDuelFieldResourceExcludedPath(normalizedPath))
+                return false;
+            if (activeQuestDuelFieldProfile != null
+                && activeQuestDuelFieldProfile.ShouldHidePath(normalizedPath))
                 return false;
 
             if (localPath.Contains("floor_destroy") ||
@@ -4245,6 +4393,24 @@ namespace MDPro3
             public Color[] BaseColors;
             public string NormalizedPath;
             public float CurrentAlpha;
+        }
+
+        private void ApplyQuestDuelFieldEnvironmentProfile()
+        {
+            if (questDuelHorizonMaterial == null || activeQuestDuelFieldProfile == null)
+                return;
+            var color = activeQuestDuelFieldProfile.EnvironmentColor;
+            if (questDuelHorizonMaterial.HasProperty("_BaseColor"))
+                questDuelHorizonMaterial.SetColor("_BaseColor", color);
+            if (questDuelHorizonMaterial.HasProperty("_Color"))
+                questDuelHorizonMaterial.SetColor("_Color", color);
+            Debug.LogFormat(
+                "Quest duel field profile applied. Profile={0}, EnvironmentColor={1}, HiddenTokens={2}",
+                activeQuestDuelFieldProfile.Key,
+                color,
+                activeQuestDuelFieldProfile.HiddenPathTokens == null
+                    ? "<none>"
+                    : string.Join(",", activeQuestDuelFieldProfile.HiddenPathTokens));
         }
 
         private static bool IsQuestDuelFieldResourceExcludedPath(string path)
@@ -4661,7 +4827,9 @@ namespace MDPro3
                 if (child == null)
                     continue;
 
-                if (child.name == "QuestDuelMatteFloor" || child.name == "QuestWorldReferenceLine")
+                if (child.name == "QuestDuelHorizonFloor")
+                    child.gameObject.SetActive(mdproWorldVisible);
+                else if (child.name == "QuestDuelMatteFloor" || child.name == "QuestWorldReferenceLine")
                     child.gameObject.SetActive(showProceduralGround);
                 else if (child.name == "QuestAnimeDuelArena")
                     child.gameObject.SetActive(showNativeArena);
@@ -4872,6 +5040,16 @@ namespace MDPro3
         {
             if (!UseQuestNativeDuelPresentation || duelContainer == null)
                 return 0;
+
+            var killedUiTweens = 0;
+            foreach (var rectTransform in duelContainer.GetComponentsInChildren<RectTransform>(true))
+                if (rectTransform != null)
+                    killedUiTweens += DOTween.Kill(rectTransform, false);
+            foreach (var canvasGroup in duelContainer.GetComponentsInChildren<CanvasGroup>(true))
+                if (canvasGroup != null)
+                    killedUiTweens += DOTween.Kill(canvasGroup, false);
+            if (killedUiTweens > 0)
+                Debug.LogFormat("Quest XR stopped legacy duel UI tweens before suppression. Tweens={0}", killedUiTweens);
 
             var hiddenRenderers = 0;
             foreach (var renderer in duelContainer.GetComponentsInChildren<Renderer>(true))
@@ -8466,11 +8644,17 @@ namespace MDPro3
             if (core == null)
                 return;
 
+            if (TryApplyQuestDebugAutoPromptResponseIfNeeded(core))
+                return;
+
             if (TryApplyQuestDebugAutoSelectionIfNeeded(core))
                 return;
 
             if (questDebugAutoActionsExecuted >= GetQuestDebugAutoActionMaxPerDuel())
+            {
+                TryAdvanceQuestDebugTurn(core, "action-limit");
                 return;
+            }
             if (core.currentMessage != GameMessage.SelectIdleCmd)
                 return;
             if (!core.myTurn || core.currentPopup != null)
@@ -8494,7 +8678,10 @@ namespace MDPro3
             }
 
             if (questDebugAutoActionExecutedSignatures.Contains(signature))
+            {
+                TryAdvanceQuestDebugTurn(core, "completed-signature");
                 return;
+            }
             if (now - questDebugAutoActionSignatureStartTime < QuestDebugAutoActionStableDelay)
                 return;
             if (now - questDebugAutoActionLastAttemptTime < QuestDebugAutoActionRetryDelay)
@@ -8511,6 +8698,7 @@ namespace MDPro3
                     signature,
                     BuildQuestDebugExtraDeckCandidateSummary(core));
                 questDebugAutoActionExecutedSignatures.Add(signature);
+                TryAdvanceQuestDebugTurn(core, "no-safe-action");
                 return;
             }
 
@@ -8531,6 +8719,30 @@ namespace MDPro3
             ClearQuestDuelActionMenu();
             ExecuteQuestDuelActionResponse(action);
             ResetPointerState();
+        }
+
+        private bool TryAdvanceQuestDebugTurn(OcgCore core, string reason)
+        {
+            if (core == null
+                || core.currentMessage != GameMessage.SelectIdleCmd
+                || !core.myTurn)
+                return false;
+            if (Time.unscaledTime - questDebugAutoActionLastAttemptTime < QuestDebugAutoActionStableDelay)
+                return false;
+
+            questDebugAutoActionLastAttemptTime = Time.unscaledTime;
+            var packet = new BinaryMaster();
+            packet.writer.Write(7);
+            core.SendReturn(packet.Get());
+            Debug.LogFormat(
+                "Quest debug auto phase executed: reason={0}, response=7, message={1}, phase={2}, actions={3}, uiEndPhase={4}",
+                reason,
+                core.currentMessage,
+                core.phase,
+                questDebugAutoActionsExecuted,
+                MDPro3.UI.PhaseButtonHandler.endPhase);
+            ResetPointerState();
+            return true;
         }
 
         private bool TryApplyQuestDebugAutoSelectionIfNeeded(OcgCore core)
@@ -8618,9 +8830,96 @@ namespace MDPro3
             return true;
         }
 
+        private bool TryApplyQuestDebugAutoPromptResponseIfNeeded(OcgCore core)
+        {
+            if (!IsQuestDebugAdvancedFixture() || core == null || !core.myTurn)
+                return false;
+
+            switch (core.currentMessage)
+            {
+                case GameMessage.SelectEffectYn:
+                case GameMessage.SelectYesNo:
+                case GameMessage.SelectOption:
+                case GameMessage.SelectChain:
+                    break;
+                default:
+                    return false;
+            }
+
+            var signatureBuilder = new StringBuilder(160);
+            signatureBuilder.Append("prompt|")
+                .Append(core.currentMessage)
+                .Append('|')
+                .Append(core.phase)
+                .Append('|')
+                .Append(core.chainSelectionForced ? '1' : '0')
+                .Append('|');
+            AppendQuestDebugSelectionCards(signatureBuilder, core.cardsForChainSelection);
+            var signature = signatureBuilder.ToString();
+            var now = Time.unscaledTime;
+            if (!string.Equals(signature, questDebugAutoSelectionSignature, StringComparison.Ordinal))
+            {
+                questDebugAutoSelectionSignature = signature;
+                questDebugAutoSelectionSignatureStartTime = now;
+                Debug.LogFormat(
+                    "Quest debug auto prompt observed: fixture={0}, message={1}, forced={2}, candidates={3}",
+                    GetQuestDebugFixtureName(),
+                    core.currentMessage,
+                    core.chainSelectionForced,
+                    BuildQuestDebugSelectionCandidateSummary(core.cardsForChainSelection));
+                return true;
+            }
+
+            if (questDebugAutoSelectionExecutedSignatures.Contains(signature))
+                return true;
+            if (now - questDebugAutoSelectionSignatureStartTime < 0.45f)
+                return true;
+
+            var response = 0;
+            if (core.currentMessage == GameMessage.SelectChain)
+            {
+                response = -1;
+                if (core.chainSelectionForced
+                    && core.cardsForChainSelection != null
+                    && core.cardsForChainSelection.Count > 0)
+                {
+                    var card = core.cardsForChainSelection[0];
+                    if (card != null && card.effects != null && card.effects.Count > 0)
+                        response = card.effects[0].ptr;
+                    else
+                        response = 0;
+                }
+            }
+
+            questDebugAutoSelectionExecutedSignatures.Add(signature);
+            var message = core.currentMessage;
+            var phase = core.phase;
+            var packet = new BinaryMaster();
+            packet.writer.Write(response);
+            core.SendReturn(packet.Get());
+            Debug.LogFormat(
+                "Quest debug auto prompt executed: fixture={0}, message={1}, phase={2}, forced={3}, response={4}",
+                GetQuestDebugFixtureName(),
+                message,
+                phase,
+                core.chainSelectionForced,
+                response);
+            Debug.LogFormat(
+                "Quest duel response sent: message={0}, phase={1}, kind=quest-auto-prompt, response={2}, selected=none, actions=prompt, targets={3}",
+                message,
+                phase,
+                response,
+                BuildQuestDebugSelectionCandidateSummary(core.cardsForChainSelection));
+            ResetPointerState();
+            return true;
+        }
+
         private static string BuildQuestDebugAutoSelectionSignature(OcgCore core)
         {
-            if (core == null || core.cardsInSelection == null || core.cardsInSelection.Count == 0)
+            if (core == null)
+                return string.Empty;
+            if ((core.cardsInSelection == null || core.cardsInSelection.Count == 0)
+                && !(core.currentMessage == GameMessage.SelectUnselect && core.selectUnselectFinishable))
                 return string.Empty;
 
             var builder = new StringBuilder(256);
@@ -8635,11 +8934,15 @@ namespace MDPro3
                 .Append(core.ES_level)
                 .Append('/')
                 .Append(core.ES_overFlow ? '1' : '0')
+                .Append('/')
+                .Append(core.selectUnselectFinishable ? '1' : '0')
                 .Append("|c=");
 
             AppendQuestDebugSelectionCards(builder, core.cardsInSelection);
             builder.Append("|m=");
             AppendQuestDebugSelectionCards(builder, core.cardsMustBeSelected);
+            builder.Append("|u=");
+            AppendQuestDebugSelectionCards(builder, core.cardsAlreadySelected);
             return builder.ToString();
         }
 
@@ -8652,7 +8955,10 @@ namespace MDPro3
             packet = null;
             selectedSummary = "none";
             responseSummary = string.Empty;
-            if (core == null || core.cardsInSelection == null || core.cardsInSelection.Count == 0)
+            if (core == null)
+                return false;
+            if ((core.cardsInSelection == null || core.cardsInSelection.Count == 0)
+                && !(core.currentMessage == GameMessage.SelectUnselect && core.selectUnselectFinishable))
                 return false;
 
             List<GameCard> selected;
@@ -8663,7 +8969,17 @@ namespace MDPro3
                         return false;
                     break;
                 case GameMessage.SelectUnselect:
-                    selected = ChooseQuestDebugSelectionCards(core, true);
+                    if (core.selectUnselectFinishable
+                        && core.cardsAlreadySelected != null
+                        && core.cardsAlreadySelected.Count >= core.ES_min)
+                    {
+                        packet = new BinaryMaster();
+                        packet.writer.Write(-1);
+                        selectedSummary = BuildQuestDebugSelectionCandidateSummary(core.cardsAlreadySelected);
+                        responseSummary = "SelectUnselect:finish";
+                        return true;
+                    }
+                    selected = ChooseQuestDebugSelectionCards(core, false);
                     break;
                 case GameMessage.SelectTribute:
                     if (!TryChooseQuestDebugTributeCards(core, out selected))
@@ -8704,7 +9020,9 @@ namespace MDPro3
             if (core == null || core.cardsInSelection == null)
                 return selected;
 
-            var targetCount = Mathf.Max(1, core.ES_min);
+            var targetCount = core.currentMessage == GameMessage.SelectUnselect
+                ? 1
+                : Mathf.Max(1, core.ES_min);
             if (preferMax && core.ES_max > targetCount && core.ES_max <= 5)
                 targetCount = core.ES_max;
             if (core.currentMessage == GameMessage.SelectCard && core.ES_min > 1)
@@ -8716,6 +9034,10 @@ namespace MDPro3
             foreach (var card in candidates)
             {
                 if (card == null || selected.Contains(card))
+                    continue;
+                if (core.currentMessage == GameMessage.SelectUnselect
+                    && core.cardsAlreadySelected != null
+                    && core.cardsAlreadySelected.Contains(card))
                     continue;
 
                 selected.Add(card);
@@ -9305,7 +9627,7 @@ namespace MDPro3
             eyeOffset = new Vector3(0f, 4f, -18f);
             lookAt = DuelLookTarget + new Vector3(0f, 1.1f, 0f);
             yawOffset = 0f;
-            worldScale = 1f;
+            worldScale = QuestInitialDuelWorldScale;
 
             if (QuestRuntimeDebugSettings.UseMdproDuelWorld
                 && (preset == "field" || preset == "duel" || preset == "board"))
@@ -11363,21 +11685,33 @@ namespace MDPro3
             var forwardScore = ScorePointerRay(forwardRay);
             var backScore = ScorePointerRay(backRay);
 
-            if (Mathf.Abs(forwardScore - backScore) > 0.001f)
-                return forwardScore > backScore ? forwardRay : backRay;
-
-            var referencePoint = worldUiAnchor == null ? DuelLookTarget : worldUiAnchor.position;
-            var referenceDirection = referencePoint - worldPosition;
-            if (referenceDirection.sqrMagnitude > 0.0001f)
+            if (!controllerRayDirectionInitialized || controllerRayLastUsesAimPose != usesAimPose)
             {
-                referenceDirection.Normalize();
-                var forwardDot = Vector3.Dot(forwardRay.direction, referenceDirection);
-                var backDot = Vector3.Dot(backRay.direction, referenceDirection);
-                if (Mathf.Abs(forwardDot - backDot) > 0.001f)
-                    return forwardDot > backDot ? forwardRay : backRay;
+                controllerRayDirectionInitialized = true;
+                controllerRayLastUsesAimPose = usesAimPose;
+                controllerRayUsesBackDirection = usesAimPose;
+                if (Mathf.Abs(forwardScore - backScore) >= PointerRayDirectionSwitchMargin)
+                    controllerRayUsesBackDirection = backScore > forwardScore;
+                controllerRayLastDirectionSwitchTime = Time.unscaledTime;
+            }
+            else if (Time.unscaledTime - controllerRayLastDirectionSwitchTime >= PointerRayDirectionSwitchCooldown)
+            {
+                var currentScore = controllerRayUsesBackDirection ? backScore : forwardScore;
+                var alternateScore = controllerRayUsesBackDirection ? forwardScore : backScore;
+                if (alternateScore > currentScore + PointerRayDirectionSwitchMargin)
+                {
+                    controllerRayUsesBackDirection = !controllerRayUsesBackDirection;
+                    controllerRayLastDirectionSwitchTime = Time.unscaledTime;
+                    Debug.LogFormat(
+                        "Quest controller ray direction stabilized. UsesAimPose={0}, Backward={1}, ForwardScore={2:F1}, BackScore={3:F1}",
+                        usesAimPose,
+                        controllerRayUsesBackDirection,
+                        forwardScore,
+                        backScore);
+                }
             }
 
-            return usesAimPose ? backRay : forwardRay;
+            return controllerRayUsesBackDirection ? backRay : forwardRay;
         }
 
         private float ScorePointerRay(Ray ray)

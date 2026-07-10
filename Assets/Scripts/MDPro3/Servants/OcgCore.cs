@@ -1597,6 +1597,10 @@ namespace MDPro3
         public List<GameCard> cardsBeTarget = new List<GameCard>();
         public List<GameCard> cardsInSelection = new List<GameCard>();
         public List<GameCard> cardsMustBeSelected = new List<GameCard>();
+        public List<GameCard> cardsAlreadySelected = new List<GameCard>();
+        public bool selectUnselectFinishable;
+        public List<GameCard> cardsForChainSelection = new List<GameCard>();
+        public bool chainSelectionForced;
         public List<int> myActivated = new List<int>();
         public List<int> opActivated = new List<int>();
 
@@ -1736,8 +1740,21 @@ namespace MDPro3
 
         public void SendReturn(byte[] buffer)
         {
-            handler?.Invoke(buffer);
-            ClearResponse();
+            if (handler == null)
+            {
+                Debug.LogErrorFormat("Duel response not submitted: message={0}, reason=no-handler, bytes={1}", currentMessage, buffer == null ? 0 : buffer.Length);
+                return;
+            }
+
+            try
+            {
+                handler.Invoke(buffer);
+                ClearResponse();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogErrorFormat("Duel response submission failed: message={0}, bytes={1}, exception={2}", currentMessage, buffer == null ? 0 : buffer.Length, ex);
+            }
         }
 
         public void Sleep(int framsIn100)
@@ -2438,6 +2455,10 @@ namespace MDPro3
         }
         void ClearResponse()
         {
+            cardsForChainSelection.Clear();
+            chainSelectionForced = false;
+            cardsAlreadySelected.Clear();
+            selectUnselectFinishable = false;
             var myMaxDeck = GetLocationCardCount(CardLocation.Deck, 0);
             var opMaxDeck = GetLocationCardCount(CardLocation.Deck, 1);
             foreach (var card in cards)
@@ -5567,6 +5588,8 @@ namespace MDPro3
                     r.ReadByte();
                     var cr = r.ReadInt32();
                     card = GCS_Get(gps);
+                    if (card == null)
+                        card = GCS_Create(gps, true);
                     if (card != null)
                     {
                         var displayname = "¡¸" + card.GetData().Name + "¡¹";
@@ -5593,6 +5616,13 @@ namespace MDPro3
                         List<GameCard> oneCardToSend = new List<GameCard>() { card };
                         ShowPopupSelectCard(desc, oneCardToSend, 1, 1, true, false);
                     }
+                    else
+                    {
+                        Debug.LogErrorFormat("SelectEffectYn candidate unresolved: code={0}, gps={1}; declining to keep duel responsive.", code, gps);
+                        binaryMaster = new BinaryMaster();
+                        binaryMaster.writer.Write(0);
+                        SendReturn(binaryMaster.Get());
+                    }
                     break;
                 case GameMessage.SelectChain:
                     if (InIgnoranceReplay()) break;
@@ -5600,8 +5630,16 @@ namespace MDPro3
                     count = r.ReadByte();
                     int spcount = r.ReadByte();
                     int forced = r.ReadByte();
+                    chainSelectionForced = forced != 0;
+                    cardsForChainSelection.Clear();
                     var hint0 = r.ReadInt32();
                     var hint1 = r.ReadInt32();
+                    if (count == 0)
+                    {
+                        Debug.LogWarningFormat("SelectChain received without candidates: forced={0}, spcount={1}, hint0={2}, hint1={3}", forced, spcount, hint0, hint1);
+                        OnResend();
+                        break;
+                    }
                     var chainCards = new List<GameCard>();
                     for (var i = 0; i < count; i++)
                     {
@@ -5617,6 +5655,8 @@ namespace MDPro3
 
                         if (!chainCards.Contains(card))
                             chainCards.Add(card);
+                        if (!cardsForChainSelection.Contains(card))
+                            cardsForChainSelection.Add(card);
                         card.SetCode(code);
                         var eff = new Effect();
                         eff.flag = flag;
@@ -5691,6 +5731,8 @@ namespace MDPro3
                         code = r.ReadInt32();
                         gps = r.ReadGPS();
                         card = GCS_Get(gps);
+                        if (card == null)
+                            card = GCS_Create(gps, true);
                         if (card != null)
                         {
                             card.SetCode(code);
@@ -5714,7 +5756,7 @@ namespace MDPro3
                         foreach (var c in cardsInSelection)
                         {
                             lastSelectedCard = c.GetData().Id;
-                            binaryMaster.writer.Write(c.selectPtr);
+                            binaryMaster.writer.Write((byte)c.selectPtr);
                         }
                         SendReturn(binaryMaster.Get());
                         break;
@@ -5736,22 +5778,43 @@ namespace MDPro3
 
                     player = LocalPlayer(r.ReadByte());
                     var finishable = r.ReadByte() != 0;
+                    selectUnselectFinishable = finishable;
                     cancelable = r.ReadByte() != 0 || finishable;
                     ES_min = r.ReadByte();
                     ES_max = r.ReadByte();
                     ES_level = 0;
                     count = r.ReadByte();
+                    var selectableCount = count;
                     cardsInSelection.Clear();
+                    cardsAlreadySelected.Clear();
                     for (var i = 0; i < count; i++)
                     {
                         code = r.ReadInt32();
                         gps = r.ReadGPS();
                         card = GCS_Get(gps);
+                        if (card == null)
+                            card = GCS_Create(gps, true);
                         if (card != null)
                         {
                             card.SetCode(code);
                             card.selectPtr = i;
                             cardsInSelection.Add(card);
+                        }
+                    }
+                    count = r.ReadByte();
+                    for (var i = 0; i < count; i++)
+                    {
+                        code = r.ReadInt32();
+                        gps = r.ReadGPS();
+                        card = GCS_Get(gps);
+                        if (card == null)
+                            card = GCS_Create(gps, true);
+                        if (card != null)
+                        {
+                            card.SetCode(code);
+                            card.selectPtr = selectableCount + i;
+                            cardsInSelection.Add(card);
+                            cardsAlreadySelected.Add(card);
                         }
                     }
                     allOnfield = true;
@@ -5791,6 +5854,8 @@ namespace MDPro3
                         gps = r.ReadShortGPS();
                         var para = r.ReadInt32();
                         card = GCS_Get(gps);
+                        if (card == null)
+                            card = GCS_Create(gps, true);
                         if (card != null)
                         {
                             card.SetCode(code);
@@ -5821,9 +5886,9 @@ namespace MDPro3
                     if (sendable)
                     {
                         binaryMaster = new BinaryMaster();
-                        binaryMaster.writer.Write(cardsMustBeSelected.Count);
+                        binaryMaster.writer.Write((byte)cardsMustBeSelected.Count);
                         for (var i = 0; i < cardsMustBeSelected.Count; i++)
-                            binaryMaster.writer.Write(i);
+                            binaryMaster.writer.Write((byte)cardsMustBeSelected[i].selectPtr);
                         SendReturn(binaryMaster.Get());
                         break;
                     }
@@ -5835,6 +5900,8 @@ namespace MDPro3
                         gps = r.ReadShortGPS();
                         var para = r.ReadInt32();
                         card = GCS_Get(gps);
+                        if (card == null)
+                            card = GCS_Create(gps, true);
                         if (card != null)
                         {
                             card.SetCode(code);
@@ -5899,12 +5966,14 @@ namespace MDPro3
                     {
                         code = r.ReadInt32();
                         gps = r.ReadShortGPS();
+                        int para = r.ReadByte();
                         card = GCS_Get(gps);
+                        if (card == null)
+                            card = GCS_Create(gps, true);
                         if (card != null)
                         {
                             card.SetCode(code);
                             card.selectPtr = i;
-                            int para = r.ReadByte();
                             card.levelForSelect_1 = para;
                             card.levelForSelect_2 = para;
                             cardsInSelection.Add(card);

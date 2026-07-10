@@ -220,6 +220,13 @@ namespace MDPro3
             if (string.IsNullOrEmpty(fileName))
                 return path;
 
+            var nearNameAlias = ResolveUniqueSingleCharacterBundleAlias(directory, fileName);
+            if (!string.IsNullOrEmpty(nearNameAlias))
+            {
+                Debug.LogWarningFormat("Addressables near-name bundle alias: {0} -> {1}", path, nearNameAlias);
+                return nearNameAlias;
+            }
+
             string suffix = null;
             if (fileName.EndsWith("_monoscripts.bundle", StringComparison.OrdinalIgnoreCase))
                 suffix = "_monoscripts.bundle";
@@ -236,6 +243,43 @@ namespace MDPro3
             }
 #endif
             return path;
+        }
+
+        private static string ResolveUniqueSingleCharacterBundleAlias(string directory, string fileName)
+        {
+#if !UNITY_EDITOR && UNITY_ANDROID
+            if (string.IsNullOrEmpty(directory)
+                || string.IsNullOrEmpty(fileName)
+                || !fileName.EndsWith(".bundle", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            string match = null;
+            foreach (var candidate in Directory.EnumerateFiles(directory, "*.bundle"))
+            {
+                var candidateName = Path.GetFileName(candidate);
+                if (candidateName.Length != fileName.Length)
+                    continue;
+
+                var differences = 0;
+                for (var i = 0; i < fileName.Length; i += 1)
+                {
+                    if (char.ToUpperInvariant(fileName[i]) == char.ToUpperInvariant(candidateName[i]))
+                        continue;
+                    differences += 1;
+                    if (differences > 1)
+                        break;
+                }
+
+                if (differences != 1)
+                    continue;
+                if (match != null)
+                    return null;
+                match = candidate;
+            }
+            return match;
+#else
+            return null;
+#endif
         }
 
         private static bool TryResolveExistingAssetBundleFile(string path, out string resolvedPath)

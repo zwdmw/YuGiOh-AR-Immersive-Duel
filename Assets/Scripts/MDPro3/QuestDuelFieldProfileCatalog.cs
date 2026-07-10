@@ -1,0 +1,103 @@
+using System;
+using UnityEngine;
+
+namespace MDPro3
+{
+    [Serializable]
+    internal sealed class QuestDuelFieldProfileData
+    {
+        public string Key = "default";
+        public string[] PathTokens = Array.Empty<string>();
+        public Vector3 LocalOffset = Vector3.zero;
+        public Vector3 LocalEulerAngles = Vector3.zero;
+        public Color EnvironmentColor = new Color(0.09f, 0.12f, 0.155f, 1f);
+        public string[] HiddenPathTokens = Array.Empty<string>();
+
+        public bool Matches(string resourcePath)
+        {
+            if (string.IsNullOrEmpty(resourcePath) || PathTokens == null)
+                return false;
+
+            foreach (var token in PathTokens)
+            {
+                if (!string.IsNullOrEmpty(token)
+                    && resourcePath.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+        public bool ShouldHidePath(string normalizedPath)
+        {
+            if (string.IsNullOrEmpty(normalizedPath) || HiddenPathTokens == null)
+                return false;
+
+            foreach (var token in HiddenPathTokens)
+            {
+                if (!string.IsNullOrEmpty(token)
+                    && normalizedPath.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    internal static class QuestDuelFieldProfileCatalog
+    {
+        private const string ResourcePath = "Quest/duel_field_profiles";
+
+        [Serializable]
+        private sealed class ProfileCollection
+        {
+            public QuestDuelFieldProfileData[] Profiles = Array.Empty<QuestDuelFieldProfileData>();
+        }
+
+        private static readonly QuestDuelFieldProfileData DefaultProfile = new QuestDuelFieldProfileData();
+        private static ProfileCollection collection;
+        private static bool loaded;
+
+        public static QuestDuelFieldProfileData Resolve(string nearPath, string farPath)
+        {
+            EnsureLoaded();
+            var combinedPath = ((nearPath ?? string.Empty) + "|" + (farPath ?? string.Empty))
+                .Replace('\\', '/');
+            if (collection != null && collection.Profiles != null)
+            {
+                foreach (var profile in collection.Profiles)
+                    if (profile != null && profile.Matches(combinedPath))
+                        return profile;
+            }
+            return DefaultProfile;
+        }
+
+        private static void EnsureLoaded()
+        {
+            if (loaded)
+                return;
+            loaded = true;
+
+            var asset = Resources.Load<TextAsset>(ResourcePath);
+            if (asset == null)
+            {
+                Debug.LogWarningFormat(
+                    "Quest duel field profile catalog missing at Resources/{0}.json; using default layout.",
+                    ResourcePath);
+                collection = new ProfileCollection();
+                return;
+            }
+
+            try
+            {
+                collection = JsonUtility.FromJson<ProfileCollection>(asset.text) ?? new ProfileCollection();
+                Debug.LogFormat(
+                    "Quest duel field profile catalog loaded. Profiles={0}",
+                    collection.Profiles == null ? 0 : collection.Profiles.Length);
+            }
+            catch (Exception exception)
+            {
+                collection = new ProfileCollection();
+                Debug.LogErrorFormat("Quest duel field profile catalog parse failed: {0}", exception);
+            }
+        }
+    }
+}

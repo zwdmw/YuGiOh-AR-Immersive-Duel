@@ -30,6 +30,7 @@ namespace WindBot.Game
         private bool _debug;
         private int _select_hint;
         private GameMessage _lastMessage;
+        private long _selectionSequence;
 
         public GameBehavior(GameClient game)
         {
@@ -62,8 +63,20 @@ namespace WindBot.Game
             if (id == StocMessage.GameMsg)
             {
                 GameMessage msg = (GameMessage)packet.ReadByte();
-                if (_messages.ContainsKey(msg))
-                    _messages[msg](packet);
+                try
+                {
+                    if (_messages.ContainsKey(msg))
+                        _messages[msg](packet);
+                }
+                catch (Exception ex)
+                {
+                    Logger.WriteLine("[AISelection] stage=dispatch_exception message=" + msg + " exception=" + ex);
+                    if (IsSelectionMessage(msg))
+                    {
+                        Logger.WriteLine("[AISelection] stage=emergency_response message=" + msg + " response=-1");
+                        Connection.Send(CtosMessage.Response, -1);
+                    }
+                }
                 _lastMessage = msg;
                 return;
             }
@@ -1005,7 +1018,7 @@ namespace WindBot.Game
             Connection.Send(CtosMessage.Response, _ai.OnSelectBattleCmd(battle).ToValue());
         }
 
-        private void InternalOnSelectCard(BinaryReader packet, Func<IList<ClientCard>, int, int, int, bool, IList<ClientCard>> func)
+        private void InternalOnSelectCard(BinaryReader packet, string kind, Func<IList<ClientCard>, int, int, int, bool, IList<ClientCard>> func)
         {
             packet.ReadByte(); // player
             bool cancelable = packet.ReadByte() != 0;
@@ -1020,16 +1033,17 @@ namespace WindBot.Game
                 int player = GetLocalPlayer(packet.ReadByte());
                 CardLocation loc = (CardLocation)packet.ReadByte();
                 int seq = packet.ReadByte();
-                packet.ReadByte(); // pos
+                int position = packet.ReadByte();
                 ClientCard card;
                 if (((int)loc & (int)CardLocation.Overlay) != 0)
                     card = new ClientCard(id, CardLocation.Overlay, -1);
                 else
                 {
                     card = _duel.GetCard(player, loc, seq);
+                    if (card == null)
+                        card = new ClientCard(id, loc, seq, position);
                     card.Controller = player;
                 }
-                if (card == null) continue;
                 if (card.Id == 0 || card.Location == CardLocation.Deck)
                     card.SetId(id);
                 cards.Add(card);
@@ -1042,8 +1056,22 @@ namespace WindBot.Game
                 return;
             }
 
-            IList<ClientCard> selected = func(cards, min, max, _select_hint, cancelable);
+            long requestId = NextSelectionRequest(kind, cards.Count, min, max, cancelable);
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            IList<ClientCard> requested = null;
+            try
+            {
+                requested = func(cards, min, max, _select_hint, cancelable);
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("[AISelection] request=" + requestId + " kind=" + kind + " callback_exception=" + ex);
+            }
+            bool changed;
+            IList<ClientCard> selected = AiSelectionSafety.NormalizeCards(cards, requested, min, max, cancelable, out changed);
             _select_hint = 0;
+
+            TraceSelectionResult(requestId, kind, stopwatch.ElapsedMilliseconds, cards, requested, selected, changed);
 
             if (selected.Count == 0 && cancelable)
             {
@@ -1056,7 +1084,7 @@ namespace WindBot.Game
             for (int i = 0; i < selected.Count; ++i)
             {
                 int id = 0;
-                for (int j = 0; j < count; ++j)
+                for (int j = 0; j < cards.Count; ++j)
                 {
                     if (cards[j] == null) continue;
                     if (cards[j].Equals(selected[i]))
@@ -1089,13 +1117,17 @@ namespace WindBot.Game
                 int player = GetLocalPlayer(packet.ReadByte());
                 CardLocation loc = (CardLocation)packet.ReadByte();
                 int seq = packet.ReadByte();
-                packet.ReadByte(); // pos
+                int position = packet.ReadByte();
                 ClientCard card;
                 if (((int)loc & (int)CardLocation.Overlay) != 0)
                     card = new ClientCard(id, CardLocation.Overlay, -1);
                 else
+                {
                     card = _duel.GetCard(player, loc, seq);
-                if (card == null) continue;
+                    if (card == null)
+                        card = new ClientCard(id, loc, seq, position);
+                    card.Controller = player;
+                }
                 if (card.Id == 0 || card.Location == CardLocation.Deck)
                     card.SetId(id);
                 cards.Add(card);
@@ -1107,19 +1139,37 @@ namespace WindBot.Game
                 int player = GetLocalPlayer(packet.ReadByte());
                 CardLocation loc = (CardLocation)packet.ReadByte();
                 int seq = packet.ReadByte();
-                packet.ReadByte(); // pos
+                int position = packet.ReadByte();
                 ClientCard card;
                 if (((int)loc & (int)CardLocation.Overlay) != 0)
                     card = new ClientCard(id, CardLocation.Overlay, -1);
                 else
+                {
                     card = _duel.GetCard(player, loc, seq);
-                if (card == null) continue;
+                    if (card == null)
+                        card = new ClientCard(id, loc, seq, position);
+                    card.Controller = player;
+                }
                 if (card.Id == 0 || card.Location == CardLocation.Deck)
                     card.SetId(id);
             }
             if (count2 == 0) cancelable = false;
 
-            IList<ClientCard> selected = func(cards, (finishable ? 0 : 1), 1, _select_hint, cancelable);
+            int requiredMin = finishable ? 0 : 1;
+            long requestId = NextSelectionRequest("unselect", cards.Count, requiredMin, 1, cancelable);
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            IList<ClientCard> requested = null;
+            try
+            {
+                requested = func(cards, requiredMin, 1, _select_hint, cancelable);
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("[AISelection] request=" + requestId + " kind=unselect callback_exception=" + ex);
+            }
+            bool changed;
+            IList<ClientCard> selected = AiSelectionSafety.NormalizeCards(cards, requested, requiredMin, 1, cancelable, out changed);
+            TraceSelectionResult(requestId, "unselect", stopwatch.ElapsedMilliseconds, cards, requested, selected, changed);
 
             if (selected.Count == 0 && cancelable)
             {
@@ -1132,7 +1182,7 @@ namespace WindBot.Game
             for (int i = 0; i < selected.Count; ++i)
             {
                 int id = 0;
-                for (int j = 0; j < count; ++j)
+                for (int j = 0; j < cards.Count; ++j)
                 {
                     if (cards[j] == null) continue;
                     if (cards[j].Equals(selected[i]))
@@ -1151,7 +1201,7 @@ namespace WindBot.Game
 
         private void OnSelectCard(BinaryReader packet)
         {
-            InternalOnSelectCard(packet, _ai.OnSelectCard);
+            InternalOnSelectCard(packet, "card", _ai.OnSelectCard);
         }
 
         private void OnSelectUnselectCard(BinaryReader packet)
@@ -1187,6 +1237,11 @@ namespace WindBot.Game
                 }
 
                 ClientCard card = _duel.GetCard(con, loc, seq, sseq);
+                if (card == null)
+                {
+                    card = new ClientCard(id, (CardLocation)loc, seq);
+                    card.Controller = con;
+                }
                 if (card.Id == 0)
                     card.SetId(id);
 
@@ -1206,7 +1261,21 @@ namespace WindBot.Game
                 return;
             }
 
-            Connection.Send(CtosMessage.Response, _ai.OnSelectChain(cards, descs, forced, hint1 | hint2));
+            long requestId = NextSelectionRequest("chain", cards.Count, forced ? 1 : 0, 1, !forced);
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            int requested = forced ? 0 : -1;
+            try
+            {
+                requested = _ai.OnSelectChain(cards, descs, forced, hint1 | hint2);
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("[AISelection] request=" + requestId + " kind=chain callback_exception=" + ex);
+            }
+            bool changed;
+            int selected = AiSelectionSafety.NormalizeChainIndex(requested, cards.Count, forced, out changed);
+            TraceScalarSelectionResult(requestId, "chain", stopwatch.ElapsedMilliseconds, requested, selected, changed);
+            Connection.Send(CtosMessage.Response, selected);
         }
 
         private void OnSelectCounter(BinaryReader packet)
@@ -1364,7 +1433,18 @@ namespace WindBot.Game
             if (card.Id == 0)
                 card.SetId(cardId);
 
-            int reply = _ai.OnSelectEffectYn(card, desc) ? (1) : (0);
+            long requestId = NextSelectionRequest("effect-yn", 1, 0, 1, true);
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            int reply = 0;
+            try
+            {
+                reply = _ai.OnSelectEffectYn(card, desc) ? 1 : 0;
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("[AISelection] request=" + requestId + " kind=effect-yn callback_exception=" + ex);
+            }
+            TraceScalarSelectionResult(requestId, "effect-yn", stopwatch.ElapsedMilliseconds, reply, reply, false);
             Connection.Send(CtosMessage.Response, reply);
         }
 
@@ -1440,7 +1520,21 @@ namespace WindBot.Game
             int count = packet.ReadByte();
             for (int i = 0; i < count; ++i)
                 options.Add(packet.ReadInt32());
-            Connection.Send(CtosMessage.Response, _ai.OnSelectOption(options));
+            long requestId = NextSelectionRequest("option", options.Count, 1, 1, false);
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            int requested = 0;
+            try
+            {
+                requested = _ai.OnSelectOption(options);
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("[AISelection] request=" + requestId + " kind=option callback_exception=" + ex);
+            }
+            bool changed;
+            int selected = AiSelectionSafety.NormalizeOptionIndex(requested, options.Count, out changed);
+            TraceScalarSelectionResult(requestId, "option", stopwatch.ElapsedMilliseconds, requested, selected, changed);
+            Connection.Send(CtosMessage.Response, selected);
         }
 
         private void OnSelectPlace(BinaryReader packet)
@@ -1584,6 +1678,11 @@ namespace WindBot.Game
                     CardLocation loc = (CardLocation)packet.ReadByte();
                     int seq = packet.ReadByte();
                     ClientCard card = _duel.GetCard(player, loc, seq);
+                    if (card == null)
+                    {
+                        card = new ClientCard(cardId, loc, seq);
+                        card.Controller = player;
+                    }
                     if (cardId != 0 && card.Id != cardId)
                         card.SetId(cardId);
                     card.SelectSeq = i;
@@ -1612,8 +1711,22 @@ namespace WindBot.Game
                 sumval -= mandatoryCards[k].OpParam1;
             }
 
-            IList<ClientCard> selected = _ai.OnSelectSum(cards, sumval, min, max, _select_hint, mode);
+            long requestId = NextSelectionRequest("sum", cards.Count, min, max, false);
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            IList<ClientCard> requested = null;
+            try
+            {
+                requested = _ai.OnSelectSum(cards, sumval, min, max, _select_hint, mode);
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("[AISelection] request=" + requestId + " kind=sum callback_exception=" + ex);
+            }
+            bool changed;
+            IList<ClientCard> selected = AiSelectionSafety.NormalizeSum(cards, requested, sumval, min, max, mode, out changed);
             _select_hint = 0;
+
+            TraceSelectionResult(requestId, "sum", stopwatch.ElapsedMilliseconds, cards, requested, selected, changed);
 
             byte[] result = new byte[mandatoryCards.Count + selected.Count + 1];
             int index = 0;
@@ -1637,18 +1750,28 @@ namespace WindBot.Game
 
         private void OnSelectTribute(BinaryReader packet)
         {
-            InternalOnSelectCard(packet, _ai.OnSelectTribute);
+            InternalOnSelectCard(packet, "tribute", _ai.OnSelectTribute);
         }
 
         private void OnSelectYesNo(BinaryReader packet)
         {
             packet.ReadByte(); // player
             int desc = packet.ReadInt32();
-            int reply;
-            if (desc == 30)
-                reply = _ai.OnSelectBattleReplay() ? 1 : 0;
-            else
-                reply = _ai.OnSelectYesNo(desc) ? 1 : 0;
+            long requestId = NextSelectionRequest("yes-no", 2, 0, 1, true);
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            int reply = 0;
+            try
+            {
+                if (desc == 30)
+                    reply = _ai.OnSelectBattleReplay() ? 1 : 0;
+                else
+                    reply = _ai.OnSelectYesNo(desc) ? 1 : 0;
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("[AISelection] request=" + requestId + " kind=yes-no callback_exception=" + ex);
+            }
+            TraceScalarSelectionResult(requestId, "yes-no", stopwatch.ElapsedMilliseconds, reply, reply, false);
             Connection.Send(CtosMessage.Response, reply);
         }
 
@@ -1995,6 +2118,96 @@ namespace WindBot.Game
                 if (cardId > 0) card.SetId(cardId);
                 if (_debug)
                     Logger.WriteLine("(Confirm " + player.ToString() + "'s " + (CardLocation)loc + " card: " + (card.Name ?? "UnKnowCard") + ")");
+            }
+        }
+
+        private long NextSelectionRequest(string kind, int candidateCount, int min, int max, bool cancelable)
+        {
+            long requestId = Interlocked.Increment(ref _selectionSequence);
+            Logger.WriteLine(
+                "[AISelection] request=" + requestId
+                + " stage=received kind=" + kind
+                + " candidates=" + candidateCount
+                + " min=" + min
+                + " max=" + max
+                + " cancelable=" + cancelable
+                + " hint=" + _select_hint);
+            return requestId;
+        }
+
+        private static void TraceSelectionResult(
+            long requestId,
+            string kind,
+            long elapsedMilliseconds,
+            IList<ClientCard> candidates,
+            IList<ClientCard> requested,
+            IList<ClientCard> selected,
+            bool changed)
+        {
+            Logger.WriteLine(
+                "[AISelection] request=" + requestId
+                + " stage=submitted kind=" + kind
+                + " elapsed_ms=" + elapsedMilliseconds
+                + " normalized=" + changed
+                + " candidates=" + DescribeCards(candidates)
+                + " requested=" + DescribeCards(requested)
+                + " selected=" + DescribeCards(selected));
+        }
+
+        private static void TraceScalarSelectionResult(
+            long requestId,
+            string kind,
+            long elapsedMilliseconds,
+            int requested,
+            int selected,
+            bool changed)
+        {
+            Logger.WriteLine(
+                "[AISelection] request=" + requestId
+                + " stage=submitted kind=" + kind
+                + " elapsed_ms=" + elapsedMilliseconds
+                + " normalized=" + changed
+                + " requested=" + requested
+                + " selected=" + selected);
+        }
+
+        private static string DescribeCards(IList<ClientCard> cards)
+        {
+            if (cards == null)
+                return "null";
+            if (cards.Count == 0)
+                return "none";
+
+            var values = new List<string>();
+            for (int i = 0; i < cards.Count; i++)
+            {
+                ClientCard card = cards[i];
+                values.Add(card == null
+                    ? "null"
+                    : card.Id + "@" + (int)card.Location + ":" + card.Sequence + "#" + i);
+            }
+            return string.Join("|", values.ToArray());
+        }
+
+        private static bool IsSelectionMessage(GameMessage message)
+        {
+            switch (message)
+            {
+                case GameMessage.SelectCard:
+                case GameMessage.SelectUnselect:
+                case GameMessage.SelectChain:
+                case GameMessage.SelectCounter:
+                case GameMessage.SelectDisfield:
+                case GameMessage.SelectEffectYn:
+                case GameMessage.SelectOption:
+                case GameMessage.SelectPlace:
+                case GameMessage.SelectPosition:
+                case GameMessage.SelectSum:
+                case GameMessage.SelectTribute:
+                case GameMessage.SelectYesNo:
+                    return true;
+                default:
+                    return false;
             }
         }
     }
