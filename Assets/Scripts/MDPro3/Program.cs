@@ -129,7 +129,8 @@ namespace MDPro3
                 InitializeRest();
             else
             {
-                items = Resources.Load<Items>("Items");
+                items = Resources.Load<Items>("Items")
+                    ?? QuestEmbeddedResourceRegistry.Load<Items>("Items");
                 if (items != null)
                 {
                     InitializeRest();
@@ -141,7 +142,8 @@ namespace MDPro3
                 {
                     items = result.Result;
                     if (items == null)
-                        items = Resources.Load<Items>("Items");
+                        items = Resources.Load<Items>("Items")
+                            ?? QuestEmbeddedResourceRegistry.Load<Items>("Items");
                     InitializeRest();
                 };
             }

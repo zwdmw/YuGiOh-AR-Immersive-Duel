@@ -533,6 +533,18 @@ namespace MDPro3
             }
 
             var key = CodeToIconPath(id);
+            var embeddedIcon = QuestEmbeddedResourceRegistry.Load<Sprite>(key);
+            if (embeddedIcon != null)
+            {
+                lock (cachedIcons)
+                {
+                    if (!cachedIcons.ContainsKey(id))
+                        cachedIcons.Add(id, embeddedIcon);
+                }
+                yield return embeddedIcon;
+                yield break;
+            }
+
             var locationHandle = Addressables.LoadResourceLocationsAsync(key, typeof(Sprite));
             while (!locationHandle.IsDone)
                 yield return null;

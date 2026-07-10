@@ -4,7 +4,6 @@ using MDPro3.YGOSharp.OCGWrapper.Enums;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.AddressableAssets;
 using UnityEngine.UI;
 
 namespace MDPro3.UI
@@ -25,27 +24,9 @@ namespace MDPro3.UI
         {
             base.Awake();
 
-            var handle = Addressables.LoadAssetAsync<GameObject>("ChatItemMe");
-            handle.Completed += (result) =>
-            {
-                chatItemMe = result.Result;
-                if (chatItemMe == null)
-                    chatItemMe = Resources.Load<GameObject>("ChatItemMe");
-            };
-            var handle2 = Addressables.LoadAssetAsync<GameObject>("ChatItemOp");
-            handle2.Completed += (result) =>
-            {
-                chatItemOp = result.Result;
-                if (chatItemOp == null)
-                    chatItemOp = Resources.Load<GameObject>("ChatItemOp");
-            };
-            var handle3 = Addressables.LoadAssetAsync<GameObject>("ChatItemSystem");
-            handle3.Completed += (result) =>
-            {
-                chatItemSystem = result.Result;
-                if (chatItemSystem == null)
-                    chatItemSystem = Resources.Load<GameObject>("ChatItemSystem");
-            };
+            AddressablesSafe.LoadAssetAsync<GameObject>("ChatItemMe", asset => chatItemMe = asset);
+            AddressablesSafe.LoadAssetAsync<GameObject>("ChatItemOp", asset => chatItemOp = asset);
+            AddressablesSafe.LoadAssetAsync<GameObject>("ChatItemSystem", asset => chatItemSystem = asset);
         }
 
         public override void Show(bool takeOver = true)

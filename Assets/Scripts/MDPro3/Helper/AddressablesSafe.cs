@@ -172,6 +172,8 @@ namespace MDPro3
             var asset = Resources.Load<T>(AliasRoot + key);
             if (asset == null)
                 asset = Resources.Load<T>(key);
+            if (asset == null)
+                asset = QuestEmbeddedResourceRegistry.Load<T>(key);
             return asset;
         }
     }

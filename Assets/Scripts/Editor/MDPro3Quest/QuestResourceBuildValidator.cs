@@ -22,6 +22,7 @@ namespace MDPro3.EditorTools
             if (!File.Exists(CatalogPath))
                 throw new FileNotFoundException("Quest Addressables catalog is missing.", CatalogPath);
 
+            var embeddedRegistry = QuestEmbeddedResourceRegistryBuilder.Ensure(manifest);
             var locator = LoadCatalogLocator();
             var failures = new List<string>();
             var warnings = new List<string>();
@@ -34,7 +35,21 @@ namespace MDPro3.EditorTools
                 var expectedType = ResolveExpectedType(entry.Kind);
                 ValidateSource(entry, issues);
                 if (entry.CatalogRequired)
-                    ValidateCatalogEntry(locator, entry.Key, expectedType, issues);
+                {
+                    var catalogIssues = new List<string>();
+                    ValidateCatalogEntry(locator, entry.Key, expectedType, catalogIssues);
+                    if (catalogIssues.Count > 0
+                        && entry.EmbeddedFallback
+                        && embeddedRegistry != null
+                        && embeddedRegistry.Contains(entry.Key, expectedType))
+                    {
+                        warnings.Add(entry.Key + ": using verified embedded fallback because the prebuilt catalog has no valid location");
+                    }
+                    else
+                    {
+                        issues.AddRange(catalogIssues);
+                    }
+                }
                 ValidateFallbacks(locator, entry, expectedType, warnings);
                 validated += 1;
             }

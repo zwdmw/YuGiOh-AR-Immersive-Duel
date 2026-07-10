@@ -264,7 +264,8 @@ namespace MDPro3
             AddressablesResourceAliases.Register();
 
             title = InterString.Get("正在读取数据");
-            Program.items = Resources.Load<Items>("Items");
+            Program.items = Resources.Load<Items>("Items")
+                ?? QuestEmbeddedResourceRegistry.Load<Items>("Items");
             if (Program.items == null)
             {
                 var handle = Addressables.LoadAssetAsync<Items>("Items");

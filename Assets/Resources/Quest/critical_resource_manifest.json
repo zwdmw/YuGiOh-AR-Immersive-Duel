@@ -14,6 +14,7 @@
       "Kind": "ScriptableObject",
       "Required": true,
       "CatalogRequired": true,
+      "EmbeddedFallback": true,
       "SourcePaths": ["Assets/ScriptableObjects/Items.asset"],
       "FallbackKeys": []
     },
@@ -22,6 +23,7 @@
       "Kind": "GameObject",
       "Required": true,
       "CatalogRequired": true,
+      "EmbeddedFallback": true,
       "SourcePaths": ["Assets/Prefabs/ChatItemMe.prefab"],
       "FallbackKeys": []
     },
@@ -30,6 +32,7 @@
       "Kind": "GameObject",
       "Required": true,
       "CatalogRequired": true,
+      "EmbeddedFallback": true,
       "SourcePaths": ["Assets/Prefabs/ChatItemOp.prefab"],
       "FallbackKeys": []
     },
@@ -38,6 +41,7 @@
       "Kind": "GameObject",
       "Required": true,
       "CatalogRequired": true,
+      "EmbeddedFallback": true,
       "SourcePaths": ["Assets/Prefabs/ChatItemSystem.prefab"],
       "FallbackKeys": []
     },
@@ -46,6 +50,7 @@
       "Kind": "Sprite",
       "Required": true,
       "CatalogRequired": true,
+      "EmbeddedFallback": true,
       "SourcePaths": ["Assets/Addressables/Texture/ProfileIcon/ProfileIcon1010001_L.png"],
       "FallbackKeys": []
     },
@@ -54,6 +59,7 @@
       "Kind": "Sprite",
       "Required": true,
       "CatalogRequired": true,
+      "EmbeddedFallback": true,
       "SourcePaths": ["Assets/Addressables/Texture/ProfileFrame/ProfileFrame1030001_L.png"],
       "FallbackKeys": []
     },

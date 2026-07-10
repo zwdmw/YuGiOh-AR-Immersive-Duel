@@ -10,6 +10,7 @@ namespace MDPro3
         public string Kind = string.Empty;
         public bool Required = true;
         public bool CatalogRequired = true;
+        public bool EmbeddedFallback;
         public string[] SourcePaths = Array.Empty<string>();
         public string[] FallbackKeys = Array.Empty<string>();
     }
