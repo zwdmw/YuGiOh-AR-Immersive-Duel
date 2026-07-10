@@ -2988,7 +2988,8 @@ namespace MDPro3
             var builtSurface = !missingRequiredAsset && TryBuildQuestDuelFieldSurfaceFromResources(out surfaceSource);
             if (missingRequiredAsset)
                 surfaceSource = "missing-required-asset";
-            SetQuestAndroidDuelFieldObjectsActive(false);
+            SetQuestAndroidDuelFieldObjectsActive(
+                builtSurface && QuestRuntimeDebugSettings.UseMdproDuelWorld);
             var renderers = CountQuestAndroidDuelFieldRenderers();
             questDuelFieldLoadSucceeded = builtSurface && renderers > 0;
             questDuelFieldLoadInProgress = false;
@@ -3156,6 +3157,12 @@ namespace MDPro3
             foreach (var collider in root.GetComponentsInChildren<Collider>(true))
                 if (collider != null)
                     collider.enabled = false;
+            foreach (var behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
+                if (behaviour != null)
+                    behaviour.enabled = false;
+            foreach (var particle in root.GetComponentsInChildren<ParticleSystem>(true))
+                if (particle != null)
+                    particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
             var sourceRenderers = 0;
             foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
@@ -3341,6 +3348,8 @@ namespace MDPro3
 
             ApplyMdproReplicaFieldLayout(layer.transform, modelBounds);
             questDuelFieldModelLayer = layer;
+            var presentationAdapter = questDuelFieldSurface.AddComponent<QuestDuelFieldPresentationAdapter>();
+            presentationAdapter.Configure(questNearField, questFarField, activeQuestDuelFieldProfile);
             Debug.LogFormat(
                 "Quest Android duel field model layer built. Renderers={0}, TexturedMaterials={1}, LocalBoundsCenter={2}, LocalBoundsSize={3}, LayerPos={4}, LayerScale={5}, SightlineOccluders={6}, Sources={7}",
                 rendererCount,
@@ -3416,6 +3425,20 @@ namespace MDPro3
                 renderer.allowOcclusionWhenDynamic = false;
                 if (fadeForSightline)
                     RegisterQuestDuelFieldOccluder(renderer, normalizedPath);
+
+                var animatorAncestor = sourceRenderer.GetComponentInParent<Animator>();
+                var hasAnimatorAncestor = animatorAncestor != null
+                    && (animatorAncestor.transform == source.transform
+                        || animatorAncestor.transform.IsChildOf(source.transform));
+                var trackAnimation = activeQuestDuelFieldProfile == null
+                    ? hasAnimatorAncestor
+                    : activeQuestDuelFieldProfile.ShouldTrackAnimationPath(normalizedPath, hasAnimatorAncestor);
+                if (trackAnimation)
+                {
+                    clone.name += "_Animated";
+                    clone.AddComponent<QuestDuelFieldAnimatedProxy>()
+                        .Configure(sourceRenderer.transform, source.transform);
+                }
 
                 var localBounds = ConvertWorldBoundsToLocal(targetLayer, renderer.bounds);
                 if (!hasBounds)
@@ -4029,7 +4052,6 @@ namespace MDPro3
                 localPath.Contains("getlightdummy") ||
                 localPath.Contains("/shadow") ||
                 localPath.EndsWith("shadow") ||
-                localPath.Contains("anim") ||
                 localPath.Contains("duplicate") ||
                 localPath.Contains("card") ||
                 localPath.Contains("sleeve") ||

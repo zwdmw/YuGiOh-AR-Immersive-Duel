@@ -12,6 +12,9 @@ namespace MDPro3
         public Vector3 LocalEulerAngles = Vector3.zero;
         public Color EnvironmentColor = new Color(0.09f, 0.12f, 0.155f, 1f);
         public string[] HiddenPathTokens = Array.Empty<string>();
+        public string[] AnimatedPathTokens = Array.Empty<string>();
+        public string[] DisableAnimationPathTokens = Array.Empty<string>();
+        public float EnvironmentAnimationSpeed = 1f;
 
         public bool Matches(string resourcePath)
         {
@@ -38,6 +41,31 @@ namespace MDPro3
                     && normalizedPath.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
                     return true;
             }
+            return false;
+        }
+
+        public bool ShouldTrackAnimationPath(string normalizedPath, bool hasAnimatorAncestor)
+        {
+            if (ShouldDisableAnimationPath(normalizedPath))
+                return false;
+            if (MatchesAny(normalizedPath, AnimatedPathTokens))
+                return true;
+            return hasAnimatorAncestor && (AnimatedPathTokens == null || AnimatedPathTokens.Length == 0);
+        }
+
+        public bool ShouldDisableAnimationPath(string normalizedPath)
+        {
+            return MatchesAny(normalizedPath, DisableAnimationPathTokens);
+        }
+
+        private static bool MatchesAny(string normalizedPath, string[] tokens)
+        {
+            if (string.IsNullOrEmpty(normalizedPath) || tokens == null)
+                return false;
+            foreach (var token in tokens)
+                if (!string.IsNullOrEmpty(token)
+                    && normalizedPath.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
             return false;
         }
     }

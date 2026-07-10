@@ -1,0 +1,40 @@
+using UnityEngine;
+
+namespace MDPro3
+{
+    internal sealed class QuestDuelFieldAnimatedProxy : MonoBehaviour
+    {
+        private Transform source;
+        private Transform sourceRoot;
+
+        public void Configure(Transform animatedSource, Transform animatedSourceRoot)
+        {
+            source = animatedSource;
+            sourceRoot = animatedSourceRoot;
+            SyncTransform();
+        }
+
+        private void LateUpdate()
+        {
+            SyncTransform();
+        }
+
+        private void SyncTransform()
+        {
+            if (source == null || sourceRoot == null)
+                return;
+
+            transform.localPosition = sourceRoot.InverseTransformPoint(source.position);
+            transform.localRotation = Quaternion.Inverse(sourceRoot.rotation) * source.rotation;
+            transform.localScale = DivideVector3(source.lossyScale, sourceRoot.lossyScale);
+        }
+
+        private static Vector3 DivideVector3(Vector3 value, Vector3 divisor)
+        {
+            return new Vector3(
+                Mathf.Abs(divisor.x) < 0.0001f ? value.x : value.x / divisor.x,
+                Mathf.Abs(divisor.y) < 0.0001f ? value.y : value.y / divisor.y,
+                Mathf.Abs(divisor.z) < 0.0001f ? value.z : value.z / divisor.z);
+        }
+    }
+}

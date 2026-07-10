@@ -83,6 +83,7 @@ namespace MDPro3
         public GPS To;
         public int Controller;
         public int Value;
+        public int RemainingLife;
         public int ChainIndex;
         public DuelPresentationSummonKind SummonKind;
         public bool Direct;
@@ -233,6 +234,7 @@ namespace MDPro3
                 Weight = final ? DuelPresentationWeight.Finisher : value >= 2000 ? DuelPresentationWeight.Heavy : DuelPresentationWeight.Medium,
                 Controller = player,
                 Value = value,
+                RemainingLife = remainingLife,
                 Final = final
             });
         }
