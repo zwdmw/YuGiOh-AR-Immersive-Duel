@@ -1569,6 +1569,10 @@ namespace MDPro3
         public GameMessage currentMessage = GameMessage.Waiting;
         public GameMessage lastMessage = GameMessage.Waiting;
         private int currentMessageIndex = -1;
+        private Package lastResponseRequestPackage;
+        private GameMessage lastResponseRequestMessage = GameMessage.Waiting;
+        private GameMessage lastSubmittedResponseMessage = GameMessage.Waiting;
+        private byte[] lastSubmittedResponse = Array.Empty<byte>();
         public static int MessageBeginTime;
         public ResponseHandler handler = null;
 
@@ -1748,6 +1752,8 @@ namespace MDPro3
 
             try
             {
+                lastSubmittedResponseMessage = currentMessage;
+                lastSubmittedResponse = buffer == null ? Array.Empty<byte>() : (byte[])buffer.Clone();
                 handler.Invoke(buffer);
                 ClearResponse();
             }
@@ -1944,6 +1950,12 @@ namespace MDPro3
                             break;
 
                     messageIsHandled = true;
+
+                    if (IsResponseRequestMessage(currentMessage))
+                    {
+                        lastResponseRequestPackage = ClonePackage(currentPackage);
+                        lastResponseRequestMessage = currentMessage;
+                    }
 
                     try
                     {
@@ -2453,6 +2465,57 @@ namespace MDPro3
             }
             return false;
         }
+
+        private static bool IsResponseRequestMessage(GameMessage message)
+        {
+            switch (message)
+            {
+                case GameMessage.SelectBattleCmd:
+                case GameMessage.SelectIdleCmd:
+                case GameMessage.SelectEffectYn:
+                case GameMessage.SelectYesNo:
+                case GameMessage.SelectOption:
+                case GameMessage.SelectCard:
+                case GameMessage.SelectChain:
+                case GameMessage.SelectPlace:
+                case GameMessage.SelectPosition:
+                case GameMessage.SelectTribute:
+                case GameMessage.SortChain:
+                case GameMessage.SelectCounter:
+                case GameMessage.SelectSum:
+                case GameMessage.SelectDisfield:
+                case GameMessage.SortCard:
+                case GameMessage.SelectUnselect:
+                case GameMessage.AnnounceRace:
+                case GameMessage.AnnounceAttrib:
+                case GameMessage.AnnounceCard:
+                case GameMessage.AnnounceNumber:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private static Package ClonePackage(Package source)
+        {
+            if (source == null || source.Data == null)
+                return null;
+            return new Package
+            {
+                Function = source.Function,
+                Data = new BinaryMaster(source.Data.Get())
+            };
+        }
+
+        private static string FormatDuelResponse(byte[] response)
+        {
+            if (response == null || response.Length == 0)
+                return "<empty>";
+            var length = Math.Min(response.Length, 64);
+            var text = BitConverter.ToString(response, 0, length);
+            return response.Length > length ? text + "..." : text;
+        }
+
         void ClearResponse()
         {
             cardsForChainSelection.Clear();
@@ -2669,7 +2732,19 @@ namespace MDPro3
                     result = DuelResult.DisLink;
                     break;
                 case GameMessage.Retry:
-                    MessageManager.Cast("Error!");
+                    Debug.LogErrorFormat(
+                        "Duel core rejected response. Request={0}, SubmittedMessage={1}, Bytes={2}, Response={3}",
+                        lastResponseRequestMessage,
+                        lastSubmittedResponseMessage,
+                        lastSubmittedResponse == null ? 0 : lastSubmittedResponse.Length,
+                        FormatDuelResponse(lastSubmittedResponse));
+                    MessageManager.Cast("\u4e0a\u4e00\u6b65\u64cd\u4f5c\u65e0\u6548\uff0c\u8bf7\u91cd\u65b0\u9009\u62e9\u3002");
+                    var retryRequest = ClonePackage(lastResponseRequestPackage);
+                    if (retryRequest != null)
+                    {
+                        packages.Insert(1, retryRequest);
+                        messagePass = true;
+                    }
                     break;
                 case GameMessage.ShowHint:
                     int length = r.ReadUInt16();

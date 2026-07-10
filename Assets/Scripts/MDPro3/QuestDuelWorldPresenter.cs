@@ -1915,19 +1915,13 @@ namespace MDPro3
                 || profile == null)
                 return;
 
-            var configuredMdproPath = profile.EnableMdproAsset
-                && !string.IsNullOrWhiteSpace(profile.MdproAssetPath)
-                ? profile.MdproAssetPath
-                : string.Empty;
             Debug.LogFormat(
-                "Quest summon presentation. Kind={0}, Geometry={1}, GeometryScale={2:F2}, DurationScale={3:F2}, Pulse={4:F2}, Haptic={5:F2}, MdproAsset={6}, Transients={7}",
+                "Quest summon presentation. Kind={0}, GeometryScale={1:F2}, DurationScale={2:F2}, Pulse={3:F2}, Haptic={4:F2}, Transients={5}",
                 evt.SummonKind,
-                profile.FallbackGeometry,
                 profile.GeometryScale,
                 profile.DurationScale,
                 profile.PulseSize,
                 profile.HapticScale,
-                string.IsNullOrEmpty(configuredMdproPath) ? "disabled" : configuredMdproPath,
                 presentationTransients.Count);
         }
 
