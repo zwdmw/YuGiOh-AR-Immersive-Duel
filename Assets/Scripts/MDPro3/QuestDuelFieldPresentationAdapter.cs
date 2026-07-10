@@ -1,8 +1,8 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using MDPro3.YGOSharp.OCGWrapper.Enums;
+using System.Text;
 using UnityEngine;
+using YgomGame.Bg;
 
 namespace MDPro3
 {
@@ -13,104 +13,53 @@ namespace MDPro3
             new List<Animator>(),
             new List<Animator>()
         };
-        private readonly int[] lifePhases = { 1, 1 };
         private QuestDuelFieldProfileData profile;
-        private readonly Coroutine[] damageRecoveryCoroutines = new Coroutine[2];
+        private int exactTriggerCount;
 
         public void Configure(GameObject nearField, GameObject farField, QuestDuelFieldProfileData fieldProfile)
         {
             profile = fieldProfile;
             CollectAnimators(nearField, sideAnimators[0]);
             CollectAnimators(farField, sideAnimators[1]);
-            lifePhases[0] = 1;
-            lifePhases[1] = 1;
             TriggerSide(0, "StartToPhase1", "StartToPhase1Extra");
             TriggerSide(1, "StartToPhase1", "StartToPhase1Extra");
+            Debug.LogFormat(
+                "Quest MDPro field animation adapter configured. Profile={0}, Near={1}, Far={2}, NearAnimators={3}, FarAnimators={4}",
+                profile == null ? "default" : profile.Key,
+                sideAnimators[0].Count,
+                sideAnimators[1].Count,
+                BuildAnimatorSummary(nearField, sideAnimators[0]),
+                BuildAnimatorSummary(farField, sideAnimators[1]));
         }
 
         private void OnEnable()
         {
-            DuelPresentationDirector.EventRaised += HandlePresentationEvent;
+            QuestDuelFieldTriggerBridge.Triggered += HandleExactFieldTrigger;
         }
 
         private void OnDisable()
         {
-            DuelPresentationDirector.EventRaised -= HandlePresentationEvent;
-            CancelDamageRecovery(0);
-            CancelDamageRecovery(1);
+            QuestDuelFieldTriggerBridge.Triggered -= HandleExactFieldTrigger;
         }
 
-        private void HandlePresentationEvent(DuelPresentationEvent evt)
+        private void HandleExactFieldTrigger(BgEffectManagerInner source, BgEffectSettingInner.TriggerLabelDefine label, string seLabel)
         {
-            if (evt == null)
+            var core = Program.instance == null ? null : Program.instance.ocgcore;
+            if (core == null || source == null)
                 return;
-            var side = Mathf.Clamp(evt.Controller, 0, 1);
-            switch (evt.Kind)
-            {
-                case DuelPresentationKind.CardSet:
-                case DuelPresentationKind.CardSummoned:
-                case DuelPresentationKind.CardActivated:
-                case DuelPresentationKind.AttackDeclared:
-                    TriggerSide(side, "TapPhase" + Mathf.Clamp(lifePhases[side], 1, 4));
-                    break;
-                case DuelPresentationKind.Damage:
-                    PlayDamageReaction(side, evt.RemainingLife, evt.Final);
-                    break;
-                case DuelPresentationKind.PhaseChanged:
-                    if (evt.Phase == DuelPhase.BattleStart)
-                        TriggerAll("TapAll");
-                    break;
-            }
-        }
-
-        private void PlayDamageReaction(int side, int remainingLife, bool final)
-        {
-            TriggerSide(side, "PhaseToDamagePhaseAll");
-            TriggerSide(1 - side, "OtherSidePhaseToDamagePhaseAll");
-            var lifeLimit = Program.instance?.ocgcore == null ? 8000 : Mathf.Max(1, Program.instance.ocgcore.lpLimit);
-            var nextPhase = remainingLife <= 0 ? 5
-                : remainingLife < lifeLimit * 0.25f ? 4
-                : remainingLife < lifeLimit * 0.5f ? 3
-                : remainingLife < lifeLimit * 0.75f ? 2 : 1;
-
-            while (lifePhases[side] < Mathf.Min(nextPhase, 4))
-            {
-                var fromPhase = lifePhases[side];
-                var toPhase = fromPhase + 1;
-                TriggerSide(side, string.Format("DamagePhase{0}ToPhase{1}", fromPhase, toPhase));
-                TriggerSide(1 - side, string.Format("OtherSideDamagePhase{0}ToPhase{1}", fromPhase, toPhase));
-                lifePhases[side] = toPhase;
-            }
-
-            if (final || remainingLife <= 0)
-            {
-                CancelDamageRecovery(0);
-                CancelDamageRecovery(1);
-                TriggerSide(side, "DamagePhase4ToEnd", "EndLose");
-                TriggerSide(1 - side, "EndWin");
+            var side = ReferenceEquals(source, core.field0Manager) ? 0
+                : ReferenceEquals(source, core.field1Manager) ? 1 : -1;
+            if (side < 0)
                 return;
-            }
-
-            CancelDamageRecovery(side);
-            damageRecoveryCoroutines[side] = StartCoroutine(RestoreAfterDamage(side));
-        }
-
-        private IEnumerator RestoreAfterDamage(int side)
-        {
-            yield return new WaitForSecondsRealtime(0.72f);
-            TriggerSide(side, "DamagePhaseToPhaseAll");
-            TriggerSide(1 - side, "OtherSideDamagePhaseToPhaseAll");
-            damageRecoveryCoroutines[side] = null;
-        }
-
-        private void CancelDamageRecovery(int side)
-        {
-            if (side < 0 || side >= damageRecoveryCoroutines.Length)
-                return;
-            var coroutine = damageRecoveryCoroutines[side];
-            if (coroutine != null)
-                StopCoroutine(coroutine);
-            damageRecoveryCoroutines[side] = null;
+            TriggerSide(side, label.ToString());
+            exactTriggerCount += 1;
+            if (QuestRuntimeDebugSettings.EventLog || QuestRuntimeDebugSettings.VerboseDiagnostics)
+                Debug.LogFormat(
+                    "Quest MDPro exact field trigger. Side={0}, Label={1}, Source={2}, Count={3}",
+                    side,
+                    label,
+                    source.name,
+                    exactTriggerCount);
         }
 
         private void TriggerAll(params string[] triggerNames)
@@ -128,10 +77,11 @@ namespace MDPro3
                     continue;
                 foreach (var triggerName in triggerNames)
                 {
-                    if (!HasTrigger(animator, triggerName))
+                    var resolvedTrigger = profile == null ? triggerName : profile.ResolveTriggerName(triggerName);
+                    if (string.IsNullOrEmpty(resolvedTrigger) || !HasTrigger(animator, resolvedTrigger))
                         continue;
-                    animator.ResetTrigger(triggerName);
-                    animator.SetTrigger(triggerName);
+                    animator.ResetTrigger(resolvedTrigger);
+                    animator.SetTrigger(resolvedTrigger);
                 }
             }
         }
@@ -162,6 +112,38 @@ namespace MDPro3
                     && string.Equals(parameter.name, triggerName, StringComparison.Ordinal))
                     return true;
             return false;
+        }
+        private static string BuildAnimatorSummary(GameObject root, List<Animator> animators)
+        {
+            if (root == null || animators == null || animators.Count == 0)
+                return "<none>";
+            var summary = new StringBuilder();
+            foreach (var animator in animators)
+            {
+                if (animator == null)
+                    continue;
+                if (summary.Length > 0)
+                    summary.Append(" | ");
+                summary.Append(GetRelativePath(animator.transform, root.transform));
+                summary.Append('[');
+                var first = true;
+                foreach (var parameter in animator.parameters)
+                {
+                    if (parameter.type != AnimatorControllerParameterType.Trigger)
+                        continue;
+                    if (!first)
+                        summary.Append(',');
+                    summary.Append(parameter.name);
+                    first = false;
+                }
+                summary.Append(']');
+                if (summary.Length > 1200)
+                {
+                    summary.Append("...");
+                    break;
+                }
+            }
+            return summary.ToString();
         }
         private static string GetRelativePath(Transform target, Transform root)
         {

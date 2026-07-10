@@ -1268,7 +1268,7 @@ namespace MDPro3
                     )
                 {
                     AudioManager.PlaySE(se);
-                    AudioManager.PlaySE("SE_SUMMON_EYZ_MATERIAL");
+                    AudioManager.PlaySE("SE_SUMMON_XYZ_MATERIAL");
                     var fx = ABLoader.LoadFromFolder("MasterDuel/Timeline/Summon/SummonFusion/fusiontrailfieldcard01", "FieldCard", true);
                     fx.transform.localPosition = model.transform.position;
                     fx.transform.localEulerAngles = GetEffectRotaion(cacheP);
@@ -1297,7 +1297,7 @@ namespace MDPro3
                     && ((p.reason & ((uint)CardReason.Ritual) + (uint)CardReason.Fusion + (uint)CardReason.Synchro + (uint)CardReason.Link) > 0))
                 {
                     AudioManager.PlaySE(se);
-                    AudioManager.PlaySE("SE_SUMMON_EYZ_MATERIAL");
+                    AudioManager.PlaySE("SE_SUMMON_XYZ_MATERIAL");
                     var fx = ABLoader.LoadFromFolder("MasterDuel/Timeline/Summon/SummonFusion/fusiontrailfieldcard01", "FieldCard", true);
                     fx.transform.localPosition = model.transform.position;
                     fx.transform.localEulerAngles = GetEffectRotaion(cacheP);
@@ -1458,21 +1458,22 @@ namespace MDPro3
                         HideLabel();
                     if (!fieldAppeal && !handAppeal)
                     {
-                        var originY = model.transform.GetChild(0).localPosition.y;
-                        model.transform.GetChild(0).DOLocalMoveY(originY + 5f, targetMainMoveTime / 2f).OnComplete(() =>
-                        {
-                            model.transform.GetChild(0).DOLocalMoveY(originY, targetMainMoveTime / 2f);
-                        });
+                        var movingChild = model.transform.GetChild(0);
+                        var originY = movingChild.localPosition.y;
+                        movingChild
+                            .DOLocalMoveY(originY + 5f, targetMainMoveTime / 2f)
+                            .SetLoops(2, LoopType.Yoyo)
+                            .SetLink(model, LinkBehaviour.KillOnDestroy);
                     }
                 }));
                 sequence.Join(model.transform.DOLocalRotate(Vector3.zero, targetMainMoveTime));
 
                 if (fieldAppeal)
                 {
-                    sequence.Join(cardPlane.DOLocalMove(Vector3.up * 15f, targetMainMoveTime).SetEase(ease).OnComplete(() =>
-                    {
-                        sequence.Join(cardPlane.DOLocalMove(Vector3.zero, targetMainMoveTime * 0.5f).SetEase(Ease.InSine));
-                    }));
+                    sequence.Join(cardPlane
+                        .DOLocalMove(Vector3.up * 15f, targetMainMoveTime * 0.5f)
+                        .SetEase(ease)
+                        .SetLoops(2, LoopType.Yoyo));
                 }
 
                 sequence.Join(pivot.DOScale(GetCardScale(p), targetMainMoveTime * 0.95f));
@@ -1567,10 +1568,17 @@ namespace MDPro3
 
                 sequence.OnComplete(() =>
                 {
-                    if (!ThisLocationShouldHaveModel(p) && model != null)
-                        Destroy(model);
-                    else
-                        manager.GetElement<Transform>("CardPlane").localScale = Vector3.one;
+                    if (!ThisLocationShouldHaveModel(p))
+                    {
+                        if (model != null)
+                            Destroy(model);
+                    }
+                    else if (manager != null)
+                    {
+                        var cardPlane = manager.GetElement<Transform>("CardPlane");
+                        if (cardPlane != null)
+                            cardPlane.localScale = Vector3.one;
+                    }
                     inAnimation = false;
                     if ((p.location & ((uint)CardLocation.Grave + (uint)CardLocation.Removed)) == 0)
                         OcgCore.messagePass = true;
@@ -1764,7 +1772,7 @@ namespace MDPro3
                     )
                 {
                     AudioManager.PlaySE(se);
-                    AudioManager.PlaySE("SE_SUMMON_EYZ_MATERIAL");
+                    AudioManager.PlaySE("SE_SUMMON_XYZ_MATERIAL");
                     var fx = ABLoader.LoadFromFolder("MasterDuel/Timeline/Summon/SummonFusion/fusiontrailfieldcard01", "FieldCard", true);
                     fx.transform.localPosition = model.transform.position;
                     fx.transform.localEulerAngles = GetEffectRotaion(cacheP);
@@ -1793,7 +1801,7 @@ namespace MDPro3
                     && ((p.reason & ((uint)CardReason.Ritual) + (uint)CardReason.Fusion + (uint)CardReason.Synchro + (uint)CardReason.Link) > 0))
                 {
                     AudioManager.PlaySE(se);
-                    AudioManager.PlaySE("SE_SUMMON_EYZ_MATERIAL");
+                    AudioManager.PlaySE("SE_SUMMON_XYZ_MATERIAL");
                     var fx = ABLoader.LoadFromFolder("MasterDuel/Timeline/Summon/SummonFusion/fusiontrailfieldcard01", "FieldCard", true);
                     fx.transform.localPosition = model.transform.position;
                     fx.transform.localEulerAngles = GetEffectRotaion(cacheP);
@@ -2006,10 +2014,10 @@ namespace MDPro3
 
                 if (fieldAppeal)
                 {
-                    sequence.Join(cardPlane.DOLocalMove(Vector3.up * 15f, targetMainMoveTime).SetEase(ease).OnComplete(() =>
-                    {
-                        sequence.Join(cardPlane.DOLocalMove(Vector3.zero, targetMainMoveTime * 0.5f).SetEase(Ease.InSine));
-                    }));
+                    sequence.Join(cardPlane
+                        .DOLocalMove(Vector3.up * 15f, targetMainMoveTime * 0.5f)
+                        .SetEase(ease)
+                        .SetLoops(2, LoopType.Yoyo));
                 }
 
                 sequence.Join(pivot.DOScale(GetCardScale(p), targetMainMoveTime * 0.95f));
@@ -2096,10 +2104,17 @@ namespace MDPro3
 
                 sequence.OnComplete(() =>
                 {
-                    if (!ThisLocationShouldHaveModel(p) && model != null)
-                        Destroy(model);
-                    else
-                        manager.GetElement<Transform>("CardPlane").localScale = Vector3.one;
+                    if (!ThisLocationShouldHaveModel(p))
+                    {
+                        if (model != null)
+                            Destroy(model);
+                    }
+                    else if (manager != null)
+                    {
+                        var cardPlane = manager.GetElement<Transform>("CardPlane");
+                        if (cardPlane != null)
+                            cardPlane.localScale = Vector3.one;
+                    }
                     inAnimation = false;
                     if ((p.location & ((uint)CardLocation.Grave + (uint)CardLocation.Removed)) == 0)
                         OcgCore.messagePass = true;

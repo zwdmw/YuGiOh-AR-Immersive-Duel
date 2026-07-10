@@ -554,12 +554,14 @@ namespace MDPro3
                 }
             }
 
-            var handle = Addressables.LoadAssetAsync<Sprite>(key);
+            var location = locationHandle.Result[0];
+            var handle = Addressables.LoadAssetAsync<Sprite>(location);
             Addressables.Release(locationHandle);
             while (!handle.IsDone)
                 yield return null;
 
-            if (handle.Result == null)
+            if (handle.Status != UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationStatus.Succeeded
+                || handle.Result == null)
             {
                 Addressables.Release(handle);
                 yield return CacheAndReturnFallbackIcon(id);

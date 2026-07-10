@@ -1,0 +1,93 @@
+{
+  "Version": 1,
+  "Entries": [
+    {
+      "Key": "SceneMain",
+      "Kind": "Scene",
+      "Required": true,
+      "CatalogRequired": true,
+      "SourcePaths": ["Assets/Main.unity"],
+      "FallbackKeys": []
+    },
+    {
+      "Key": "Items",
+      "Kind": "ScriptableObject",
+      "Required": true,
+      "CatalogRequired": true,
+      "SourcePaths": ["Assets/ScriptableObjects/Items.asset"],
+      "FallbackKeys": []
+    },
+    {
+      "Key": "ChatItemMe",
+      "Kind": "GameObject",
+      "Required": true,
+      "CatalogRequired": true,
+      "SourcePaths": ["Assets/Prefabs/ChatItemMe.prefab"],
+      "FallbackKeys": []
+    },
+    {
+      "Key": "ChatItemOp",
+      "Kind": "GameObject",
+      "Required": true,
+      "CatalogRequired": true,
+      "SourcePaths": ["Assets/Prefabs/ChatItemOp.prefab"],
+      "FallbackKeys": []
+    },
+    {
+      "Key": "ChatItemSystem",
+      "Kind": "GameObject",
+      "Required": true,
+      "CatalogRequired": true,
+      "SourcePaths": ["Assets/Prefabs/ChatItemSystem.prefab"],
+      "FallbackKeys": []
+    },
+    {
+      "Key": "ProfileIcon1010001_L",
+      "Kind": "Sprite",
+      "Required": true,
+      "CatalogRequired": true,
+      "SourcePaths": ["Assets/Addressables/Texture/ProfileIcon/ProfileIcon1010001_L.png"],
+      "FallbackKeys": []
+    },
+    {
+      "Key": "ProfileFrame1030001_L",
+      "Kind": "Sprite",
+      "Required": true,
+      "CatalogRequired": true,
+      "SourcePaths": ["Assets/Addressables/Texture/ProfileFrame/ProfileFrame1030001_L.png"],
+      "FallbackKeys": []
+    },
+    {
+      "Key": "sn0001_3_1",
+      "Kind": "Sprite",
+      "Required": true,
+      "CatalogRequired": true,
+      "SourcePaths": ["Assets/Texture/DuelLinks/Chara003/sn0001_3_1.png"],
+      "FallbackKeys": ["sn0001_2", "sn0001"]
+    },
+    {
+      "Key": "SE_SUMMON_EYZ_MATERIAL",
+      "Kind": "AudioClip",
+      "Required": true,
+      "CatalogRequired": true,
+      "SourcePaths": ["Assets/Addressables/Sound/SE_DUEL/SE_SUMMON_EYZ_MATERIAL.ogg"],
+      "FallbackKeys": ["SE_CARD_XYZ_IN"]
+    },
+    {
+      "Key": "RenderFontChineseSimplified",
+      "Kind": "TMP_FontAsset",
+      "Required": true,
+      "CatalogRequired": true,
+      "SourcePaths": ["Assets/Fonts/RenderFontChineseSimplified.asset"],
+      "FallbackKeys": ["FZZYJW"]
+    },
+    {
+      "Key": "QuestSummonPresentationProfiles",
+      "Kind": "TextAsset",
+      "Required": true,
+      "CatalogRequired": false,
+      "SourcePaths": ["Assets/Resources/Quest/summon_presentation_profiles.json"],
+      "FallbackKeys": []
+    }
+  ]
+}

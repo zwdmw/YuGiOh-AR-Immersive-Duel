@@ -8,6 +8,11 @@ namespace MDPro3
         private Transform sourceRoot;
         private Renderer sourceRenderer;
         private Renderer targetRenderer;
+        private Vector3 lastLocalPosition;
+        private Quaternion lastLocalRotation;
+        private Vector3 lastLocalScale;
+        private bool lastRendererEnabled;
+        private bool initialized;
 
         public void Configure(
             Transform animatedSource,
@@ -32,11 +37,26 @@ namespace MDPro3
             if (source == null || sourceRoot == null)
                 return;
 
-            transform.localPosition = sourceRoot.InverseTransformPoint(source.position);
-            transform.localRotation = Quaternion.Inverse(sourceRoot.rotation) * source.rotation;
-            transform.localScale = DivideVector3(source.lossyScale, sourceRoot.lossyScale);
+            var localPosition = sourceRoot.InverseTransformPoint(source.position);
+            var localRotation = Quaternion.Inverse(sourceRoot.rotation) * source.rotation;
+            var localScale = DivideVector3(source.lossyScale, sourceRoot.lossyScale);
+            if (!initialized || (localPosition - lastLocalPosition).sqrMagnitude > 0.0000001f)
+                transform.localPosition = localPosition;
+            if (!initialized || Quaternion.Angle(localRotation, lastLocalRotation) > 0.001f)
+                transform.localRotation = localRotation;
+            if (!initialized || (localScale - lastLocalScale).sqrMagnitude > 0.0000001f)
+                transform.localScale = localScale;
             if (sourceRenderer != null && targetRenderer != null)
-                targetRenderer.enabled = sourceRenderer.enabled && sourceRenderer.gameObject.activeInHierarchy;
+            {
+                var rendererEnabled = sourceRenderer.enabled && sourceRenderer.gameObject.activeInHierarchy;
+                if (!initialized || rendererEnabled != lastRendererEnabled)
+                    targetRenderer.enabled = rendererEnabled;
+                lastRendererEnabled = rendererEnabled;
+            }
+            lastLocalPosition = localPosition;
+            lastLocalRotation = localRotation;
+            lastLocalScale = localScale;
+            initialized = true;
         }
 
         private static Vector3 DivideVector3(Vector3 value, Vector3 divisor)

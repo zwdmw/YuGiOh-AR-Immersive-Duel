@@ -4,6 +4,13 @@ using UnityEngine;
 namespace MDPro3
 {
     [Serializable]
+    internal sealed class QuestDuelFieldTriggerMap
+    {
+        public string Source = string.Empty;
+        public string Target = string.Empty;
+    }
+
+    [Serializable]
     internal sealed class QuestDuelFieldProfileData
     {
         public string Key = "default";
@@ -14,6 +21,8 @@ namespace MDPro3
         public string[] HiddenPathTokens = Array.Empty<string>();
         public string[] AnimatedPathTokens = Array.Empty<string>();
         public string[] DisableAnimationPathTokens = Array.Empty<string>();
+        public string[] DisabledTriggerNames = Array.Empty<string>();
+        public QuestDuelFieldTriggerMap[] TriggerMappings = Array.Empty<QuestDuelFieldTriggerMap>();
         public float EnvironmentAnimationSpeed = 1f;
 
         public bool Matches(string resourcePath)
@@ -58,6 +67,20 @@ namespace MDPro3
             return MatchesAny(normalizedPath, DisableAnimationPathTokens);
         }
 
+        public string ResolveTriggerName(string sourceTrigger)
+        {
+            if (string.IsNullOrEmpty(sourceTrigger) || MatchesExact(sourceTrigger, DisabledTriggerNames))
+                return string.Empty;
+            if (TriggerMappings != null)
+            {
+                foreach (var mapping in TriggerMappings)
+                    if (mapping != null
+                        && string.Equals(mapping.Source, sourceTrigger, StringComparison.OrdinalIgnoreCase))
+                        return mapping.Target ?? string.Empty;
+            }
+            return sourceTrigger;
+        }
+
         private static bool MatchesAny(string normalizedPath, string[] tokens)
         {
             if (string.IsNullOrEmpty(normalizedPath) || tokens == null)
@@ -65,6 +88,17 @@ namespace MDPro3
             foreach (var token in tokens)
                 if (!string.IsNullOrEmpty(token)
                     && normalizedPath.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            return false;
+        }
+
+        private static bool MatchesExact(string value, string[] candidates)
+        {
+            if (string.IsNullOrEmpty(value) || candidates == null)
+                return false;
+            foreach (var candidate in candidates)
+                if (!string.IsNullOrEmpty(candidate)
+                    && string.Equals(value, candidate, StringComparison.OrdinalIgnoreCase))
                     return true;
             return false;
         }

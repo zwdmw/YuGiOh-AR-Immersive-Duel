@@ -17,6 +17,10 @@ namespace MDPro3
         static AudioSource se;
         static AudioSource bgm;
         static AudioSource voice;
+        static readonly Dictionary<string, AudioClip> cachedAddressableClips = new Dictionary<string, AudioClip>(StringComparer.OrdinalIgnoreCase);
+        static readonly Dictionary<string, List<Action<AudioClip>>> pendingAddressableClips = new Dictionary<string, List<Action<AudioClip>>>(StringComparer.OrdinalIgnoreCase);
+        static int bgmRequestVersion;
+        const string BgmFadeTweenId = "MDPro3.AudioManager.BGMFade";
         public override void Initialize()
         {
             base.Initialize();
@@ -40,15 +44,18 @@ namespace MDPro3
         }
         public static void SetSeVol(float vol)
         {
-            se.volume = vol;
+            if (se != null)
+                se.volume = vol;
         }
         public static void SetBGMVol(float vol)
         {
-            bgm.volume = vol * currentBGMScale;
+            if (bgm != null)
+                bgm.volume = vol * currentBGMScale;
         }
         public static void SetVoiceVol(float vol)
         {
-            voice.volume = vol;
+            if (voice != null)
+                voice.volume = vol;
         }
 
         #region SE
@@ -78,24 +85,76 @@ namespace MDPro3
 
             lastSE.time = Time.time;
             lastSE.seName = path;
-            var handle = Addressables.LoadAssetAsync<AudioClip>(path);
-            handle.Completed += (result) =>
+            LoadAddressableClip(path, clip =>
             {
-                if(result.Result != null)
-                    se.PlayOneShot(result.Result, volumeScale);
-            };
+                if (clip != null && se != null && se.isActiveAndEnabled)
+                    se.PlayOneShot(clip, volumeScale);
+            });
         }
 
         static IEnumerator PlaySEGroup(List<string> ses, float volumeScale = 1)
         {
             foreach (string s in ses)
             {
-                var handle = Addressables.LoadAssetAsync<AudioClip>(s);
-                while (!handle.IsDone)
+                AudioClip clip = null;
+                var completed = false;
+                LoadAddressableClip(s, result =>
+                {
+                    clip = result;
+                    completed = true;
+                });
+                while (!completed)
                     yield return null;
-                se.PlayOneShot(handle.Result, volumeScale);
-                yield return new WaitForSeconds(handle.Result.length * 0.5f);
+                if (clip == null || se == null || !se.isActiveAndEnabled)
+                    continue;
+                se.PlayOneShot(clip, volumeScale);
+                yield return new WaitForSeconds(clip.length * 0.5f);
             }
+        }
+
+        static void LoadAddressableClip(string path, Action<AudioClip> completed)
+        {
+            var canonicalPath = AddressablesResourceAliases.ResolveCanonicalKey(path);
+            if (string.IsNullOrEmpty(canonicalPath))
+            {
+                completed?.Invoke(null);
+                return;
+            }
+            if (cachedAddressableClips.TryGetValue(canonicalPath, out var cached) && cached != null)
+            {
+                completed?.Invoke(cached);
+                return;
+            }
+            if (pendingAddressableClips.TryGetValue(canonicalPath, out var callbacks))
+            {
+                callbacks.Add(completed);
+                return;
+            }
+
+            callbacks = new List<Action<AudioClip>> { completed };
+            pendingAddressableClips[canonicalPath] = callbacks;
+            AddressablesSafe.LoadAssetAsync<AudioClip>(
+                GetAudioClipCandidates(canonicalPath),
+                clip => CompleteAddressableClipLoad(canonicalPath, clip),
+                () => CompleteAddressableClipLoad(canonicalPath, null));
+        }
+
+        static IEnumerable<string> GetAudioClipCandidates(string canonicalPath)
+        {
+            yield return canonicalPath;
+            if (string.Equals(canonicalPath, "SE_SUMMON_EYZ_MATERIAL", StringComparison.OrdinalIgnoreCase))
+                yield return "SE_CARD_XYZ_IN";
+        }
+
+        static void CompleteAddressableClipLoad(string path, AudioClip clip)
+        {
+            if (clip != null)
+                cachedAddressableClips[path] = clip;
+            if (!pendingAddressableClips.TryGetValue(path, out var callbacks))
+                return;
+            pendingAddressableClips.Remove(path);
+            foreach (var callback in callbacks)
+                callback?.Invoke(clip);
         }
 
         public void PlayShuffleSE()
@@ -112,10 +171,13 @@ namespace MDPro3
 
         public static void PlaySEClip(AudioClip clip, float volumeScale = 1)
         {
-            se.PlayOneShot(clip, volumeScale);
+            if (se != null && clip != null)
+                se.PlayOneShot(clip, volumeScale);
         }
         public static void ResetSESource()
         {
+            if (se == null)
+                return;
             se.gameObject.SetActive(false);
             se.gameObject.SetActive(true);
         }
@@ -126,13 +188,14 @@ namespace MDPro3
         public static void PlayVoiceByResourcePath(string path)
         {
             var clip = Resources.Load<AudioClip>(path);
-            if(clip != null)
+            if(clip != null && voice != null)
                 voice.PlayOneShot(clip);
         }
 
         public static void PlayVoice(AudioClip clip)
         {
-            voice.PlayOneShot(clip);
+            if (voice != null && clip != null)
+                voice.PlayOneShot(clip);
         }
 
         #endregion
@@ -323,26 +386,59 @@ namespace MDPro3
         public static void PlayBGM(string path, float volumeScale = 1f)
         {
             currentBGMScale = volumeScale;
-            var handle = Addressables.LoadAssetAsync<AudioClip>(path);
-            handle.Completed += (result) =>
+            var requestVersion = ++bgmRequestVersion;
+            LoadAddressableClip(path, clip =>
             {
-                var volume = Program.instance.setting.GetBGMVolum() * currentBGMScale;
-                DOTween.To(() => volume, x => bgm.volume = x, 0, 0.2f).OnComplete(() =>
+                if (requestVersion != bgmRequestVersion || clip == null || bgm == null)
+                    return;
+                var volume = Program.instance == null || Program.instance.setting == null
+                    ? bgm.volume
+                    : Program.instance.setting.GetBGMVolum() * currentBGMScale;
+                DOTween.Kill(BgmFadeTweenId);
+                DOTween.To(
+                    () => bgm == null ? 0f : bgm.volume,
+                    x =>
+                    {
+                        if (bgm != null)
+                            bgm.volume = x;
+                    },
+                    0,
+                    0.2f)
+                    .SetId(BgmFadeTweenId)
+                    .OnComplete(() =>
                 {
-                    SetCurrentBGM(path, result.Result.length);
+                    if (requestVersion != bgmRequestVersion || bgm == null)
+                        return;
+                    SetCurrentBGM(path, clip.length);
                     bgm.volume = volume;
-                    bgm.clip = result.Result;
+                    bgm.clip = clip;
                     bgm.time = 0;
                     bgm.Play();
                 });
-            };
+            });
         }
 
         public static void StopBGM()
         {
+            bgmRequestVersion += 1;
+            if (bgm == null)
+                return;
             var volume = bgm.volume;
-            DOTween.To(() => volume, x => bgm.volume = x, 0, 0.5f).OnComplete(() =>
+            DOTween.Kill(BgmFadeTweenId);
+            DOTween.To(
+                () => bgm == null ? 0f : bgm.volume,
+                x =>
+                {
+                    if (bgm != null)
+                        bgm.volume = x;
+                },
+                0,
+                0.5f)
+                .SetId(BgmFadeTweenId)
+                .OnComplete(() =>
             {
+                if (bgm == null)
+                    return;
                 bgm.Stop();
                 bgm.volume = volume;
             });

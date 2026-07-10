@@ -20,6 +20,18 @@ namespace MDPro3
         private static bool transformRegistered;
         private static Func<IResourceLocation, string> previousInternalIdTransform;
 
+        private static readonly Dictionary<string, string> CanonicalKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "SE_SUMMON_XYZ_MATERIAL", "SE_SUMMON_EYZ_MATERIAL" }
+        };
+
+        public static string ResolveCanonicalKey(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+                return key;
+            return CanonicalKeys.TryGetValue(key, out var canonical) ? canonical : key;
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         public static void Register()
         {
@@ -334,6 +346,9 @@ namespace MDPro3
                 || key.EndsWith("_SD", StringComparison.OrdinalIgnoreCase)
                 || key.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
                 return null;
+
+            if (CanonicalKeys.TryGetValue(key, out var canonical))
+                return new[] { canonical };
 
             if (StartsWithAny(key,
                 "ProfileIcon",

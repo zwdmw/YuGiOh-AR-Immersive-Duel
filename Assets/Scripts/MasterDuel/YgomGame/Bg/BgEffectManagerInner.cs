@@ -200,6 +200,7 @@ namespace YgomGame.Bg
 
 		public void PlayAnimatorTrigger(BgEffectSettingInner.TriggerLabelDefine label, string seLabel = "")
 		{
+			QuestDuelFieldTriggerBridge.Publish(this, label, seLabel);
 			AudioManager.PlaySE(seLabel);
 			foreach(var add in additionalSeList)
 			{
@@ -265,6 +266,8 @@ namespace YgomGame.Bg
 		{
 			if (IsTapPlaying())
 				return;
+
+            QuestDuelFieldTriggerBridge.Publish(this, BgEffectSettingInner.TriggerLabelDefine.TapAll, string.Empty);
 
             effectSettings.TryGetValue(BgEffectSettingInner.AnimationLabelDefine.TapAll, out var settings);
 			foreach(var setting in settings)

@@ -9,6 +9,8 @@
       "HiddenPathTokens": [],
       "AnimatedPathTokens": [],
       "DisableAnimationPathTokens": [],
+      "DisabledTriggerNames": [],
+      "TriggerMappings": [],
       "EnvironmentAnimationSpeed": 1.0
     },
     {
@@ -20,6 +22,8 @@
       "HiddenPathTokens": [],
       "AnimatedPathTokens": [],
       "DisableAnimationPathTokens": [],
+      "DisabledTriggerNames": [],
+      "TriggerMappings": [],
       "EnvironmentAnimationSpeed": 1.0
     },
     {
@@ -31,6 +35,8 @@
       "HiddenPathTokens": ["title01"],
       "AnimatedPathTokens": [],
       "DisableAnimationPathTokens": [],
+      "DisabledTriggerNames": [],
+      "TriggerMappings": [],
       "EnvironmentAnimationSpeed": 1.0
     },
     {
@@ -42,6 +48,8 @@
       "HiddenPathTokens": [],
       "AnimatedPathTokens": [],
       "DisableAnimationPathTokens": [],
+      "DisabledTriggerNames": [],
+      "TriggerMappings": [],
       "EnvironmentAnimationSpeed": 1.0
     }
   ]

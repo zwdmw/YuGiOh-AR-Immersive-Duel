@@ -1,0 +1,15 @@
+{
+  "Version": 1,
+  "Profiles": [
+    { "Kind": "Normal", "PrimaryColor": "#85FFB5D6", "SecondaryColor": "#D8FFE7D6", "GeometryScale": 1.00, "DurationScale": 0.88, "PulseSize": 1.55, "HapticScale": 0.88, "EnableMdproAsset": false, "MdproAssetPath": "", "FallbackGeometry": "built-in" },
+    { "Kind": "Tribute", "PrimaryColor": "#FF942EDB", "SecondaryColor": "#FFD27AE6", "GeometryScale": 1.12, "DurationScale": 1.02, "PulseSize": 1.78, "HapticScale": 1.12, "EnableMdproAsset": false, "MdproAssetPath": "", "FallbackGeometry": "beam" },
+    { "Kind": "Flip", "PrimaryColor": "#9EE0FFD1", "SecondaryColor": "#E0F7FFE6", "GeometryScale": 0.92, "DurationScale": 0.82, "PulseSize": 1.38, "HapticScale": 0.82, "EnableMdproAsset": false, "MdproAssetPath": "", "FallbackGeometry": "slash" },
+    { "Kind": "Special", "PrimaryColor": "#85FFB5D6", "SecondaryColor": "#C9FFE0E0", "GeometryScale": 1.02, "DurationScale": 0.92, "PulseSize": 1.55, "HapticScale": 0.94, "EnableMdproAsset": false, "MdproAssetPath": "", "FallbackGeometry": "built-in" },
+    { "Kind": "Fusion", "PrimaryColor": "#D166FFE6", "SecondaryColor": "#FF8CFFE0", "GeometryScale": 1.10, "DurationScale": 1.06, "PulseSize": 1.96, "HapticScale": 1.14, "EnableMdproAsset": false, "MdproAssetPath": "", "FallbackGeometry": "dual-helix" },
+    { "Kind": "Synchro", "PrimaryColor": "#E0FFEBF0", "SecondaryColor": "#B8F2FFF0", "GeometryScale": 1.12, "DurationScale": 1.04, "PulseSize": 1.96, "HapticScale": 1.12, "EnableMdproAsset": false, "MdproAssetPath": "", "FallbackGeometry": "tuning-rings" },
+    { "Kind": "Xyz", "PrimaryColor": "#F2D138F0", "SecondaryColor": "#947AFFF0", "GeometryScale": 1.14, "DurationScale": 1.08, "PulseSize": 2.00, "HapticScale": 1.16, "EnableMdproAsset": false, "MdproAssetPath": "", "FallbackGeometry": "orbit-rings" },
+    { "Kind": "Link", "PrimaryColor": "#3D9EFFF0", "SecondaryColor": "#5CE0FFF0", "GeometryScale": 1.12, "DurationScale": 0.98, "PulseSize": 1.96, "HapticScale": 1.10, "EnableMdproAsset": false, "MdproAssetPath": "", "FallbackGeometry": "circuit" },
+    { "Kind": "Ritual", "PrimaryColor": "#478AFFF0", "SecondaryColor": "#A3D1FFF0", "GeometryScale": 1.10, "DurationScale": 1.08, "PulseSize": 1.94, "HapticScale": 1.08, "EnableMdproAsset": false, "MdproAssetPath": "", "FallbackGeometry": "ritual-glyph" },
+    { "Kind": "Pendulum", "PrimaryColor": "#61FFE0E8", "SecondaryColor": "#DBFF6BE8", "GeometryScale": 1.16, "DurationScale": 1.10, "PulseSize": 2.02, "HapticScale": 1.12, "EnableMdproAsset": false, "MdproAssetPath": "", "FallbackGeometry": "pendulum-gate" }
+  ]
+}

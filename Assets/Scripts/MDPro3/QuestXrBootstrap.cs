@@ -3454,7 +3454,8 @@ namespace MDPro3
                 {
                     if (selected.Length > 0)
                         selected.Append(" | ");
-                    selected.Append(sourceRenderer.transform.name);
+                    selected.Append(normalizedPath);
+                    selected.Append(trackAnimation ? "[animated]" : "[static]");
                 }
 
                 copied += 1;

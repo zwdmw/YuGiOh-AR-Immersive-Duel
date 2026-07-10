@@ -1774,12 +1774,17 @@ namespace MDPro3
                     PlayCardPulse(evt.Card, new Color(0.30f, 0.42f, 0.95f, 0.70f), evt.Weight, 1.18f);
                     break;
                 case DuelPresentationKind.CardSummoned:
-                    var summonColor = ResolveSummonColor(evt);
-                    PlayCardPulse(evt.Card, summonColor, evt.Weight, ResolveSummonPulseSize(evt.SummonKind));
-                    PlaySummonSignature(evt, summonColor);
+                    var summonProfile = QuestSummonPresentationProfileCatalog.Resolve(evt.SummonKind);
+                    var summonColor = summonProfile.ResolvePrimaryColor(ResolveSummonColor(evt));
+                    var summonPulseSize = summonProfile.PulseSize > 0f
+                        ? summonProfile.PulseSize
+                        : ResolveSummonPulseSize(evt.SummonKind);
+                    PlayCardPulse(evt.Card, summonColor, evt.Weight, summonPulseSize);
+                    PlaySummonSignature(evt, summonColor, summonProfile);
                     PlaySummonPortraitRise(evt.Card, evt.Weight);
                     PlayFloatingText(ResolveCardWorldPoint(evt.Card), GetSummonPresentationName(evt.SummonKind), summonColor, evt.Weight);
-                    SendPresentationHaptic(evt.Weight, evt.Controller);
+                    SendPresentationHaptic(evt.Weight, evt.Controller, summonProfile.HapticScale);
+                    LogSummonPresentationProfile(evt, summonProfile);
                     break;
                 case DuelPresentationKind.CardActivated:
                     PlayCardPulse(evt.Card, new Color(0.45f, 0.92f, 1f, 0.82f), evt.Weight, 1.32f);
@@ -1899,6 +1904,31 @@ namespace MDPro3
                 evt.Final,
                 Program.instance?.ocgcore == null ? "<none>" : Program.instance.ocgcore.currentMessage.ToString(),
                 suppressed);
+        }
+
+        private void LogSummonPresentationProfile(
+            DuelPresentationEvent evt,
+            QuestSummonPresentationProfileData profile)
+        {
+            if ((!QuestRuntimeDebugSettings.EventLog && !QuestRuntimeDebugSettings.VerboseDiagnostics)
+                || evt == null
+                || profile == null)
+                return;
+
+            var configuredMdproPath = profile.EnableMdproAsset
+                && !string.IsNullOrWhiteSpace(profile.MdproAssetPath)
+                ? profile.MdproAssetPath
+                : string.Empty;
+            Debug.LogFormat(
+                "Quest summon presentation. Kind={0}, Geometry={1}, GeometryScale={2:F2}, DurationScale={3:F2}, Pulse={4:F2}, Haptic={5:F2}, MdproAsset={6}, Transients={7}",
+                evt.SummonKind,
+                profile.FallbackGeometry,
+                profile.GeometryScale,
+                profile.DurationScale,
+                profile.PulseSize,
+                profile.HapticScale,
+                string.IsNullOrEmpty(configuredMdproPath) ? "disabled" : configuredMdproPath,
+                presentationTransients.Count);
         }
 
         private static string GetDebugCardDescription(GameCard card)
@@ -2664,56 +2694,64 @@ namespace MDPro3
             return position;
         }
 
-        private void PlaySummonSignature(DuelPresentationEvent evt, Color color)
+        private void PlaySummonSignature(
+            DuelPresentationEvent evt,
+            Color color,
+            QuestSummonPresentationProfileData profile)
         {
             if (evt == null)
                 return;
 
             var point = ResolveCardWorldPoint(evt.Card);
             var scale = ResolveWeightScale(evt.Weight);
+            var geometryScale = profile == null ? 1f : profile.GeometryScale;
+            var durationScale = profile == null ? 1f : profile.DurationScale;
+            var secondaryColor = profile == null
+                ? color
+                : profile.ResolveSecondaryColor(color);
             switch (evt.SummonKind)
             {
                 case DuelPresentationSummonKind.Fusion:
-                    PlaySummonExpandingRing(point, color, evt.Weight, 3.6f, 0.72f, 0.10f);
-                    PlaySummonHelix(point, color, evt.Weight, true);
-                    PlaySummonHelix(point, new Color(1f, 0.55f, 1f, 0.82f), evt.Weight, false);
-                    PlaySummonCoreFlare(point, new Color(1f, 0.78f, 1f, 0.86f), evt.Weight, 0.42f);
+                    PlaySummonExpandingRing(point, color, evt.Weight, 3.6f * geometryScale, 0.72f * durationScale, 0.10f);
+                    PlaySummonHelix(point, color, evt.Weight, true, geometryScale, durationScale);
+                    PlaySummonHelix(point, secondaryColor, evt.Weight, false, geometryScale, durationScale);
+                    PlaySummonCoreFlare(point, secondaryColor, evt.Weight, 0.42f * durationScale, geometryScale);
                     break;
                 case DuelPresentationSummonKind.Synchro:
-                    PlaySummonExpandingRing(point, color, evt.Weight, 3.0f, 0.58f, 0.12f);
-                    PlaySummonExpandingRing(point, new Color(0.72f, 0.95f, 1f, 0.76f), evt.Weight, 4.4f, 0.68f, 1.25f);
-                    PlaySummonVerticalBeam(point, new Color(0.88f, 1f, 1f, 0.90f), evt.Weight, 8.4f * scale, 0.62f);
-                    PlaySynchroTuningStars(point, evt.Weight);
+                    PlaySummonExpandingRing(point, color, evt.Weight, 3.0f * geometryScale, 0.58f * durationScale, 0.12f);
+                    PlaySummonExpandingRing(point, secondaryColor, evt.Weight, 4.4f * geometryScale, 0.68f * durationScale, 1.25f * geometryScale);
+                    PlaySummonVerticalBeam(point, secondaryColor, evt.Weight, 8.4f * scale * geometryScale, 0.62f * durationScale);
+                    PlaySynchroTuningStars(point, secondaryColor, evt.Weight, geometryScale, durationScale);
                     break;
                 case DuelPresentationSummonKind.Xyz:
-                    PlaySummonExpandingRing(point, new Color(0.08f, 0.06f, 0.14f, 0.82f), evt.Weight, 4.2f, 0.74f, 0.08f);
-                    PlayXyzOrbitRing(point, new Color(1f, 0.84f, 0.24f, 0.94f), evt.Weight, 3.8f, new Vector3(1f, 0f, 0f), new Vector3(0f, 0.28f, 1f), 0f);
-                    PlayXyzOrbitRing(point, new Color(0.58f, 0.48f, 1f, 0.72f), evt.Weight, 3.2f, new Vector3(0.78f, 0.18f, 0.30f), new Vector3(-0.18f, 0.38f, 0.92f), 1.3f);
-                    PlayXyzOrbitingMotes(point, evt.Weight);
+                    PlaySummonExpandingRing(point, new Color(0.08f, 0.06f, 0.14f, 0.82f), evt.Weight, 4.2f * geometryScale, 0.74f * durationScale, 0.08f);
+                    PlayXyzOrbitRing(point, color, evt.Weight, 3.8f * geometryScale, new Vector3(1f, 0f, 0f), new Vector3(0f, 0.28f, 1f), 0f, durationScale);
+                    PlayXyzOrbitRing(point, secondaryColor, evt.Weight, 3.2f * geometryScale, new Vector3(0.78f, 0.18f, 0.30f), new Vector3(-0.18f, 0.38f, 0.92f), 1.3f, durationScale);
+                    PlayXyzOrbitingMotes(point, color, evt.Weight, geometryScale, durationScale);
                     break;
                 case DuelPresentationSummonKind.Link:
-                    PlaySummonExpandingRing(point, color, evt.Weight, 3.3f, 0.62f, 0.11f);
-                    PlayLinkCircuitHex(point, color, evt.Weight);
-                    PlayLinkCircuitSpokes(point, new Color(0.36f, 0.88f, 1f, 0.86f), evt.Weight);
-                    PlaySummonCoreFlare(point, new Color(0.20f, 0.72f, 1f, 0.86f), evt.Weight, 0.34f);
+                    PlaySummonExpandingRing(point, color, evt.Weight, 3.3f * geometryScale, 0.62f * durationScale, 0.11f);
+                    PlayLinkCircuitHex(point, color, evt.Weight, geometryScale, durationScale);
+                    PlayLinkCircuitSpokes(point, secondaryColor, evt.Weight, geometryScale, durationScale);
+                    PlaySummonCoreFlare(point, secondaryColor, evt.Weight, 0.34f * durationScale, geometryScale);
                     break;
                 case DuelPresentationSummonKind.Ritual:
-                    PlaySummonExpandingRing(point, new Color(0.18f, 0.38f, 1f, 0.78f), evt.Weight, 3.3f, 0.72f, 0.10f);
-                    PlaySummonExpandingRing(point, new Color(0.64f, 0.82f, 1f, 0.58f), evt.Weight, 2.2f, 0.62f, 0.58f);
-                    PlayRitualGlyph(point, color, evt.Weight);
-                    PlaySummonVerticalBeam(point, new Color(0.38f, 0.62f, 1f, 0.72f), evt.Weight, 6.6f * scale, 0.54f);
+                    PlaySummonExpandingRing(point, color, evt.Weight, 3.3f * geometryScale, 0.72f * durationScale, 0.10f);
+                    PlaySummonExpandingRing(point, secondaryColor, evt.Weight, 2.2f * geometryScale, 0.62f * durationScale, 0.58f * geometryScale);
+                    PlayRitualGlyph(point, color, evt.Weight, geometryScale, durationScale);
+                    PlaySummonVerticalBeam(point, secondaryColor, evt.Weight, 6.6f * scale * geometryScale, 0.54f * durationScale);
                     break;
                 case DuelPresentationSummonKind.Pendulum:
-                    PlayPendulumGate(point, evt.Weight);
-                    PlaySummonExpandingRing(point, color, evt.Weight, 3.6f, 0.68f, 0.12f);
-                    PlaySummonCoreFlare(point, new Color(0.86f, 1f, 0.42f, 0.82f), evt.Weight, 0.36f);
+                    PlayPendulumGate(point, color, secondaryColor, evt.Weight, geometryScale, durationScale);
+                    PlaySummonExpandingRing(point, color, evt.Weight, 3.6f * geometryScale, 0.68f * durationScale, 0.12f);
+                    PlaySummonCoreFlare(point, secondaryColor, evt.Weight, 0.36f * durationScale, geometryScale);
                     break;
                 case DuelPresentationSummonKind.Tribute:
-                    PlayPulseAt(point, new Color(1f, 0.58f, 0.18f, 0.72f), evt.Weight, 2.0f);
-                    PlaySummonVerticalBeam(point, new Color(1f, 0.56f, 0.18f, 0.66f), evt.Weight, 5.2f * scale, 0.44f);
+                    PlayPulseAt(point, color, evt.Weight, 2.0f * geometryScale);
+                    PlaySummonVerticalBeam(point, secondaryColor, evt.Weight, 5.2f * scale * geometryScale, 0.44f * durationScale);
                     break;
                 case DuelPresentationSummonKind.Flip:
-                    PlayImpactSlash(point, color, evt.Weight, 90f, 2.0f);
+                    PlayImpactSlash(point, color, evt.Weight, 90f, 2.0f * geometryScale);
                     break;
             }
         }
@@ -2757,7 +2795,13 @@ namespace MDPro3
                 .OnComplete(() => DestroyPresentationTransient(lineObject, material));
         }
 
-        private void PlaySummonHelix(Vector3 center, Color color, DuelPresentationWeight weight, bool clockwise)
+        private void PlaySummonHelix(
+            Vector3 center,
+            Color color,
+            DuelPresentationWeight weight,
+            bool clockwise,
+            float geometryScale,
+            float durationScale)
         {
             if (presentationRoot == null)
                 return;
@@ -2771,12 +2815,12 @@ namespace MDPro3
                 out var lineObject,
                 out var material);
             var startColor = color;
-            var duration = SummonSignatureBaseDuration + ResolveWeightScale(weight) * 0.08f;
+            var duration = (SummonSignatureBaseDuration + ResolveWeightScale(weight) * 0.08f) * durationScale;
             var sign = clockwise ? 1f : -1f;
             var turns = 2.35f;
-            var maxHeight = 6.8f * ResolveWeightScale(weight);
-            var startRadius = 4.4f * ResolveWeightScale(weight);
-            var endRadius = 0.75f * ResolveWeightScale(weight);
+            var maxHeight = 6.8f * ResolveWeightScale(weight) * geometryScale;
+            var startRadius = 4.4f * ResolveWeightScale(weight) * geometryScale;
+            var endRadius = 0.75f * ResolveWeightScale(weight) * geometryScale;
 
             DOTween.Sequence()
                 .Join(DOTween.To(() => 0f, t =>
@@ -2844,7 +2888,12 @@ namespace MDPro3
                 .OnComplete(() => DestroyPresentationTransient(lineObject, material));
         }
 
-        private void PlaySummonCoreFlare(Vector3 center, Color color, DuelPresentationWeight weight, float duration)
+        private void PlaySummonCoreFlare(
+            Vector3 center,
+            Color color,
+            DuelPresentationWeight weight,
+            float duration,
+            float geometryScale)
         {
             if (presentationRoot == null)
                 return;
@@ -2855,7 +2904,7 @@ namespace MDPro3
             Destroy(flare.GetComponent<Collider>());
             flare.transform.SetParent(presentationRoot, true);
             flare.transform.position = center + Vector3.up * 0.55f;
-            flare.transform.localScale = Vector3.one * (0.35f * ResolveWeightScale(weight));
+            flare.transform.localScale = Vector3.one * (0.35f * ResolveWeightScale(weight) * geometryScale);
 
             var material = CreateMaterial("QuestSummonCoreFlareMaterial", color, true);
             QuestCardProxy.ConfigureRenderer(flare.GetComponent<MeshRenderer>(), material);
@@ -2873,7 +2922,12 @@ namespace MDPro3
                 .OnComplete(() => DestroyPresentationTransient(flare, material));
         }
 
-        private void PlaySynchroTuningStars(Vector3 center, DuelPresentationWeight weight)
+        private void PlaySynchroTuningStars(
+            Vector3 center,
+            Color color,
+            DuelPresentationWeight weight,
+            float geometryScale,
+            float durationScale)
         {
             if (presentationRoot == null)
                 return;
@@ -2881,12 +2935,12 @@ namespace MDPro3
             var root = new GameObject("QuestSynchroTuningStars");
             SetQuestOverlayLayer(root);
             root.transform.SetParent(presentationRoot, true);
-            var material = CreateMaterial("QuestSynchroTuningStarMaterial", new Color(0.92f, 1f, 0.88f, 0.92f), true);
+            var material = CreateMaterial("QuestSynchroTuningStarMaterial", color, true);
             RegisterPresentationTransient(root, material);
 
             const int count = 8;
             var motes = new Transform[count];
-            var radius = 3.6f * ResolveWeightScale(weight);
+            var radius = 3.6f * ResolveWeightScale(weight) * geometryScale;
             for (var i = 0; i < count; i += 1)
             {
                 var mote = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -2894,7 +2948,7 @@ namespace MDPro3
                 SetQuestOverlayLayer(mote);
                 Destroy(mote.GetComponent<Collider>());
                 mote.transform.SetParent(root.transform, true);
-                mote.transform.localScale = Vector3.one * (0.28f * ResolveWeightScale(weight));
+                mote.transform.localScale = Vector3.one * (0.28f * ResolveWeightScale(weight) * geometryScale);
                 QuestCardProxy.ConfigureRenderer(mote.GetComponent<MeshRenderer>(), material);
                 motes[i] = mote.transform;
             }
@@ -2912,17 +2966,26 @@ namespace MDPro3
                         var currentRadius = Mathf.Lerp(radius, radius * 0.26f, t);
                         mote.position = center + new Vector3(
                             Mathf.Cos(angle) * currentRadius,
-                            0.42f + Mathf.Sin(t * Mathf.PI) * 3.2f * ResolveWeightScale(weight) + i * 0.10f,
+                            0.42f + Mathf.Sin(t * Mathf.PI) * 3.2f * ResolveWeightScale(weight) * geometryScale + i * 0.10f,
                             Mathf.Sin(angle) * currentRadius);
                     }
 
-                    var current = new Color(0.92f, 1f, 0.88f, Mathf.Lerp(0.92f, 0f, t));
+                    var current = color;
+                    current.a = Mathf.Lerp(color.a, 0f, t);
                     SetMaterialColor(material, current);
-                }, 1f, 0.78f).SetEase(Ease.InOutCubic))
+                }, 1f, 0.78f * durationScale).SetEase(Ease.InOutCubic))
                 .OnComplete(() => DestroyPresentationTransient(root, material));
         }
 
-        private void PlayXyzOrbitRing(Vector3 center, Color color, DuelPresentationWeight weight, float radius, Vector3 axisA, Vector3 axisB, float phase)
+        private void PlayXyzOrbitRing(
+            Vector3 center,
+            Color color,
+            DuelPresentationWeight weight,
+            float radius,
+            Vector3 axisA,
+            Vector3 axisB,
+            float phase,
+            float durationScale)
         {
             if (presentationRoot == null)
                 return;
@@ -2954,11 +3017,16 @@ namespace MDPro3
                     line.startColor = current;
                     line.endColor = current;
                     SetMaterialColor(material, current);
-                }, 1f, 0.86f).SetEase(Ease.InOutCubic))
+                }, 1f, 0.86f * durationScale).SetEase(Ease.InOutCubic))
                 .OnComplete(() => DestroyPresentationTransient(lineObject, material));
         }
 
-        private void PlayXyzOrbitingMotes(Vector3 center, DuelPresentationWeight weight)
+        private void PlayXyzOrbitingMotes(
+            Vector3 center,
+            Color color,
+            DuelPresentationWeight weight,
+            float geometryScale,
+            float durationScale)
         {
             if (presentationRoot == null)
                 return;
@@ -2966,7 +3034,6 @@ namespace MDPro3
             var root = new GameObject("QuestXyzOrbitingMotes");
             SetQuestOverlayLayer(root);
             root.transform.SetParent(presentationRoot, true);
-            var color = new Color(1f, 0.82f, 0.24f, 0.94f);
             var material = CreateMaterial("QuestXyzOrbitingMoteMaterial", color, true);
             RegisterPresentationTransient(root, material);
 
@@ -2979,12 +3046,12 @@ namespace MDPro3
                 SetQuestOverlayLayer(mote);
                 Destroy(mote.GetComponent<Collider>());
                 mote.transform.SetParent(root.transform, true);
-                mote.transform.localScale = Vector3.one * (0.34f * ResolveWeightScale(weight));
+                mote.transform.localScale = Vector3.one * (0.34f * ResolveWeightScale(weight) * geometryScale);
                 QuestCardProxy.ConfigureRenderer(mote.GetComponent<MeshRenderer>(), material);
                 motes[i] = mote.transform;
             }
 
-            var radius = 3.8f * ResolveWeightScale(weight);
+            var radius = 3.8f * ResolveWeightScale(weight) * geometryScale;
             DOTween.Sequence()
                 .Join(DOTween.To(() => 0f, t =>
                 {
@@ -2995,18 +3062,23 @@ namespace MDPro3
                             continue;
 
                         var angle = Mathf.PI * 2f * (i / (float)motes.Length) + t * Mathf.PI * 3.6f;
-                        var y = 0.45f + Mathf.Sin(angle * 1.7f + t * Mathf.PI) * 0.55f + Mathf.Sin(t * Mathf.PI) * 1.2f;
+                        var y = 0.45f + (Mathf.Sin(angle * 1.7f + t * Mathf.PI) * 0.55f + Mathf.Sin(t * Mathf.PI) * 1.2f) * geometryScale;
                         mote.position = center + new Vector3(Mathf.Cos(angle) * radius, y, Mathf.Sin(angle) * radius);
                     }
 
                     var current = color;
                     current.a = Mathf.Lerp(color.a, 0f, t);
                     SetMaterialColor(material, current);
-                }, 1f, 0.82f).SetEase(Ease.InOutCubic))
+                }, 1f, 0.82f * durationScale).SetEase(Ease.InOutCubic))
                 .OnComplete(() => DestroyPresentationTransient(root, material));
         }
 
-        private void PlayLinkCircuitHex(Vector3 center, Color color, DuelPresentationWeight weight)
+        private void PlayLinkCircuitHex(
+            Vector3 center,
+            Color color,
+            DuelPresentationWeight weight,
+            float geometryScale,
+            float durationScale)
         {
             if (presentationRoot == null)
                 return;
@@ -3020,7 +3092,7 @@ namespace MDPro3
                 out var lineObject,
                 out var material);
             var startColor = color;
-            var radius = 4.1f * ResolveWeightScale(weight);
+            var radius = 4.1f * ResolveWeightScale(weight) * geometryScale;
             var y = 0.20f;
 
             DOTween.Sequence()
@@ -3042,57 +3114,76 @@ namespace MDPro3
                     line.startColor = current;
                     line.endColor = current;
                     SetMaterialColor(material, current);
-                }, 1f, 0.72f).SetEase(Ease.OutCubic))
+                }, 1f, 0.72f * durationScale).SetEase(Ease.OutCubic))
                 .OnComplete(() => DestroyPresentationTransient(lineObject, material));
         }
 
-        private void PlayLinkCircuitSpokes(Vector3 center, Color color, DuelPresentationWeight weight)
+        private void PlayLinkCircuitSpokes(
+            Vector3 center,
+            Color color,
+            DuelPresentationWeight weight,
+            float geometryScale,
+            float durationScale)
         {
-            var radius = 4.25f * ResolveWeightScale(weight);
+            var radius = 4.25f * ResolveWeightScale(weight) * geometryScale;
             for (var i = 0; i < 6; i += 1)
             {
                 var angle = Mathf.PI * 2f * i / 6f + Mathf.PI / 6f;
                 var from = center + new Vector3(Mathf.Cos(angle) * radius, 0.30f, Mathf.Sin(angle) * radius);
-                var to = center + new Vector3(Mathf.Cos(angle) * 0.72f, 0.56f, Mathf.Sin(angle) * 0.72f);
-                PlayLine(from, to, color, weight, 0.46f, 0.92f);
+                var to = center + new Vector3(Mathf.Cos(angle) * 0.72f * geometryScale, 0.56f, Mathf.Sin(angle) * 0.72f * geometryScale);
+                PlayLine(from, to, color, weight, 0.46f * durationScale, 0.92f);
             }
         }
 
-        private void PlayRitualGlyph(Vector3 center, Color color, DuelPresentationWeight weight)
+        private void PlayRitualGlyph(
+            Vector3 center,
+            Color color,
+            DuelPresentationWeight weight,
+            float geometryScale,
+            float durationScale)
         {
-            var radius = 3.2f * ResolveWeightScale(weight);
+            var radius = 3.2f * ResolveWeightScale(weight) * geometryScale;
             for (var i = 0; i < 8; i += 1)
             {
                 var angle = Mathf.PI * 2f * i / 8f;
                 var inner = center + new Vector3(Mathf.Cos(angle) * radius * 0.42f, 0.24f, Mathf.Sin(angle) * radius * 0.42f);
                 var outer = center + new Vector3(Mathf.Cos(angle) * radius, 0.24f, Mathf.Sin(angle) * radius);
-                PlayLine(inner, outer, color, weight, 0.50f, 0.72f);
+                PlayLine(inner, outer, color, weight, 0.50f * durationScale, 0.72f);
             }
         }
 
-        private void PlayPendulumGate(Vector3 center, DuelPresentationWeight weight)
+        private void PlayPendulumGate(
+            Vector3 center,
+            Color leftColor,
+            Color rightColor,
+            DuelPresentationWeight weight,
+            float geometryScale,
+            float durationScale)
         {
             if (presentationRoot == null)
                 return;
 
             var scale = ResolveWeightScale(weight);
             var right = worldAnchor == null ? Vector3.right : worldAnchor.TransformDirection(Vector3.right).normalized;
-            var leftBase = center - right * (4.5f * scale);
-            var rightBase = center + right * (4.5f * scale);
-            var leftColor = new Color(0.20f, 1f, 0.82f, 0.86f);
-            var rightColor = new Color(1f, 0.34f, 0.92f, 0.86f);
-            PlaySummonGatePillar(leftBase, leftColor, weight);
-            PlaySummonGatePillar(rightBase, rightColor, weight);
+            var leftBase = center - right * (4.5f * scale * geometryScale);
+            var rightBase = center + right * (4.5f * scale * geometryScale);
+            PlaySummonGatePillar(leftBase, leftColor, weight, geometryScale, durationScale);
+            PlaySummonGatePillar(rightBase, rightColor, weight, geometryScale, durationScale);
 
-            var apex = center + Vector3.up * (6.4f * scale);
-            PlaySummonArc(leftBase + Vector3.up * (3.6f * scale), rightBase + Vector3.up * (3.6f * scale), apex, new Color(0.72f, 1f, 0.48f, 0.82f), weight, 0.88f);
-            PlayLine(leftBase + Vector3.up * (0.48f * scale), rightBase + Vector3.up * (0.48f * scale), new Color(0.42f, 0.92f, 1f, 0.72f), weight, 0.52f, 0.90f);
+            var apex = center + Vector3.up * (6.4f * scale * geometryScale);
+            PlaySummonArc(leftBase + Vector3.up * (3.6f * scale * geometryScale), rightBase + Vector3.up * (3.6f * scale * geometryScale), apex, rightColor, weight, 0.88f * durationScale);
+            PlayLine(leftBase + Vector3.up * (0.48f * scale), rightBase + Vector3.up * (0.48f * scale), leftColor, weight, 0.52f * durationScale, 0.90f);
         }
 
-        private void PlaySummonGatePillar(Vector3 basePoint, Color color, DuelPresentationWeight weight)
+        private void PlaySummonGatePillar(
+            Vector3 basePoint,
+            Color color,
+            DuelPresentationWeight weight,
+            float geometryScale,
+            float durationScale)
         {
-            PlaySummonVerticalBeam(basePoint, color, weight, 6.2f * ResolveWeightScale(weight), 0.74f);
-            PlaySummonExpandingRing(basePoint, color, weight, 1.15f, 0.56f, 0.10f);
+            PlaySummonVerticalBeam(basePoint, color, weight, 6.2f * ResolveWeightScale(weight) * geometryScale, 0.74f * durationScale);
+            PlaySummonExpandingRing(basePoint, color, weight, 1.15f * geometryScale, 0.56f * durationScale, 0.10f);
         }
 
         private void PlaySummonArc(Vector3 start, Vector3 end, Vector3 apex, Color color, DuelPresentationWeight weight, float duration)
@@ -3312,7 +3403,10 @@ namespace MDPro3
             }
         }
 
-        private static void SendPresentationHaptic(DuelPresentationWeight weight, int controller)
+        private static void SendPresentationHaptic(
+            DuelPresentationWeight weight,
+            int controller,
+            float amplitudeScale = 1f)
         {
             var amplitude = 0.12f;
             var duration = 0.035f;
@@ -3331,6 +3425,8 @@ namespace MDPro3
                     duration = 0.06f;
                     break;
             }
+
+            amplitude *= Mathf.Clamp(amplitudeScale, 0f, 2f);
 
             SendHapticImpulse(XRNode.RightHand, amplitude, duration);
             if (weight >= DuelPresentationWeight.Heavy)

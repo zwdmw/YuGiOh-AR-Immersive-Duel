@@ -8910,27 +8910,53 @@ namespace MDPro3
             var address = "sn" + chara + "_3_" + id;
             if(!cachedCharaFaces.TryGetValue(address, out var sprite))
             {
-                var handle = Addressables.LoadAssetAsync<Sprite>("sn" + chara + "_3_" + id);
-                yield return handle;
-
-                if (handle.Status == UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationStatus.Succeeded)
+                var candidates = new List<string>
                 {
-                    if (handle.Result.texture.width != handle.Result.texture.height)
+                    address,
+                    "sn" + chara + "_3_1",
+                    "sn" + chara + "_2",
+                    "sn" + chara
+                };
+                if (!string.Equals(chara, VoiceHelper.defaultCharacter, StringComparison.OrdinalIgnoreCase))
+                {
+                    candidates.Add("sn" + VoiceHelper.defaultCharacter + "_3_1");
+                    candidates.Add("sn" + VoiceHelper.defaultCharacter + "_2");
+                    candidates.Add("sn" + VoiceHelper.defaultCharacter);
+                }
+
+                var loadCompleted = false;
+                AddressablesSafe.LoadAssetAsync<Sprite>(
+                    candidates,
+                    loaded =>
                     {
-                        var texture = TextureManager.GetCroppingTex(handle.Result.texture, 80, 0, 320, 240);
+                        sprite = loaded;
+                        loadCompleted = true;
+                    },
+                    () => loadCompleted = true,
+                    false);
+                while (!loadCompleted)
+                    yield return null;
+
+                if (sprite != null && sprite.texture != null)
+                {
+                    if (sprite.texture.width != sprite.texture.height)
+                    {
+                        var texture = TextureManager.GetCroppingTex(sprite.texture, 80, 0, 320, 240);
                         TextureManager.ReplaceTransparentPixelsWithColor(texture, Color.black);
                         sprite = TextureManager.Texture2Sprite(texture);
                     }
                     else
                     {
-                        var texture = TextureManager.CreateCenteredTexture(handle.Result.texture, 280, 0, 10);
+                        var texture = TextureManager.CreateCenteredTexture(sprite.texture, 280, 0, 10);
                         TextureManager.ReplaceTransparentPixelsWithColor(texture, Color.black);
                         sprite = TextureManager.Texture2Sprite(texture);
                     }
                     cachedCharaFaces[address] = sprite;
                 }
                 else
+                {
                     yield break;
+                }
             }
 
             if(isMe)

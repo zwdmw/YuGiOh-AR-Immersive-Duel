@@ -13,6 +13,7 @@ namespace MDPro3.UI
         protected float switchTime = 0.2f;
 
         protected bool simpleMove = true;
+        private RectTransform offset;
 
         #region Input Reaction
         protected override void Awake()
@@ -26,12 +27,17 @@ namespace MDPro3.UI
         protected override void ToggleOn()
         {
             base.ToggleOn();
-            Manager.GetElement<RectTransform>("Offset").DOAnchorPosX(48f, switchTime).SetEase(Ease.OutQuart);
+            AnimateOffset(48f, switchTime);
         }
         protected override void ToggleOff()
         {
             base.ToggleOff();
-            Manager.GetElement<RectTransform>("Offset").DOAnchorPosX(0f, switchTime).SetEase(Ease.OutQuart);
+            AnimateOffset(0f, switchTime);
+        }
+        protected override void OnDisable()
+        {
+            KillOffsetTween();
+            base.OnDisable();
         }
         #endregion
 
@@ -41,20 +47,52 @@ namespace MDPro3.UI
         {
             toggled = true;
             isOn = true;
-            Manager.GetElement<RectTransform>("Offset").DOAnchorPosX(48f, 0f);
+            AnimateOffset(48f, 0f);
         }
         public virtual void ToggleOffNow()
         {
             toggled = false;
             isOn = false;
-            Manager.GetElement<RectTransform>("Offset").DOAnchorPosX(0f, 0f);
+            AnimateOffset(0f, 0f);
         }
 
         public virtual void Dispose()
         {
             if (enumerator != null)
                 StopCoroutine(enumerator);
+            KillOffsetTween();
             Destroy(gameObject);
+        }
+
+        private void AnimateOffset(float x, float duration)
+        {
+            var target = GetOffset();
+            if (target == null)
+                return;
+            target.DOKill();
+            if (duration <= 0f)
+            {
+                var position = target.anchoredPosition;
+                position.x = x;
+                target.anchoredPosition = position;
+                return;
+            }
+            target.DOAnchorPosX(x, duration)
+                .SetEase(Ease.OutQuart)
+                .SetLink(gameObject, LinkBehaviour.KillOnDestroy);
+        }
+
+        private RectTransform GetOffset()
+        {
+            if (offset == null && Manager != null)
+                offset = Manager.GetElement<RectTransform>("Offset");
+            return offset;
+        }
+
+        private void KillOffsetTween()
+        {
+            if (offset != null)
+                offset.DOKill();
         }
         public virtual void Refresh()
         {

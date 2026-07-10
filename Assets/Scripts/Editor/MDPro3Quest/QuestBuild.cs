@@ -76,6 +76,7 @@ namespace MDPro3.EditorTools
             ConfigureOpenXRForQuest();
             ConfigureUrpForQuestPassthrough();
             ValidateRuntimePayloads();
+            QuestResourceBuildValidator.Validate();
 
             string[] scenes = EditorBuildSettings.scenes
                 .Where(scene => scene.enabled)
