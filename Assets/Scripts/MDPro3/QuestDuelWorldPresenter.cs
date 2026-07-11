@@ -757,6 +757,7 @@ namespace MDPro3
                 return;
 
             var core = Program.instance == null ? null : Program.instance.ocgcore;
+            SuppressNonDuelMateInstances(core);
             SyncQuestMates(core);
             SuppressLegacyDuelContainer(legacyDuelContainer);
             if (core == null || core.cards == null)
@@ -1913,6 +1914,26 @@ namespace MDPro3
         {
             var core = Program.instance == null ? null : Program.instance.ocgcore;
             core?.PlayQuestMateAction(controller, action);
+        }
+
+        private static void SuppressNonDuelMateInstances(OcgCore core)
+        {
+            if (core == null)
+                return;
+
+            var nearMate = core.GetQuestMate(0);
+            var farMate = core.GetQuestMate(1);
+            foreach (var mate in FindObjectsByType<Mate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (mate == null || mate == nearMate || mate == farMate)
+                    continue;
+                foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
+                    renderer.forceRenderingOff = true;
+                foreach (var collider in mate.GetComponentsInChildren<Collider>(true))
+                    collider.enabled = false;
+                foreach (var director in mate.GetComponentsInChildren<PlayableDirector>(true))
+                    director.enabled = false;
+            }
         }
 
         private void SyncQuestMates(OcgCore core)

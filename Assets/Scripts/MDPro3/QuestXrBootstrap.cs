@@ -1054,6 +1054,8 @@ namespace MDPro3
         private void LateUpdate()
         {
 #if !UNITY_EDITOR && UNITY_ANDROID
+            if (IsQuestNativeDuelActive())
+                SetQuestMatePreviewVisible(false);
             PreSuppressQuestDuelPresentation();
             SuppressQuestBlackOverlays();
             SuppressQuestLegacyDuelVisualsLate();
