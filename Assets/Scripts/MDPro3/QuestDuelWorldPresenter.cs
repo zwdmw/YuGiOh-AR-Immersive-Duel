@@ -654,6 +654,14 @@ namespace MDPro3
         private Transform proxyRoot;
         private Transform nearMateAnchor;
         private Transform farMateAnchor;
+        private Mate questNearMate;
+        private Mate questFarMate;
+        private int questNearMateCode = int.MinValue;
+        private int questFarMateCode = int.MinValue;
+        private bool questNearMateLoading;
+        private bool questFarMateLoading;
+        private bool nearMatePlacementLocked;
+        private bool farMatePlacementLocked;
         private Transform pileRoot;
         private Transform presentationRoot;
         private Material cardBackMaterial;
@@ -672,6 +680,7 @@ namespace MDPro3
         private readonly Dictionary<GameCard, QuestCardProxy> cardProxies = new Dictionary<GameCard, QuestCardProxy>();
         private readonly Dictionary<GameCard, Tween> cardMoveTweens = new Dictionary<GameCard, Tween>();
         private readonly HashSet<Mate> normalizedQuestMates = new HashSet<Mate>();
+        private readonly HashSet<Mate> questOwnedMates = new HashSet<Mate>();
         private readonly Dictionary<string, QuestPileProxy> pileProxies = new Dictionary<string, QuestPileProxy>();
         private readonly List<PresentationTransient> presentationTransients = new List<PresentationTransient>();
         private readonly List<Tween> pendingPresentationTweens = new List<Tween>();
@@ -745,6 +754,7 @@ namespace MDPro3
 
         private void OnDestroy()
         {
+            DestroyQuestDuelMates();
             ClearChainGuides();
             DestroyAllProxies();
             DestroyPresenterMaterials();
@@ -1910,22 +1920,21 @@ namespace MDPro3
             }
         }
 
-        private static void PlayQuestMateAction(int controller, Mate.MateAction action)
+        private void PlayQuestMateAction(int controller, Mate.MateAction action)
         {
-            var core = Program.instance == null ? null : Program.instance.ocgcore;
-            core?.PlayQuestMateAction(controller, action);
+            var mate = controller == 0 ? questNearMate : questFarMate;
+            if (mate != null && mate.gameObject.activeInHierarchy)
+                mate.Play(action);
         }
 
-        private static void SuppressNonDuelMateInstances(OcgCore core)
+        private void SuppressNonDuelMateInstances(OcgCore core)
         {
             if (core == null)
                 return;
 
-            var nearMate = core.GetQuestMate(0);
-            var farMate = core.GetQuestMate(1);
             foreach (var mate in FindObjectsByType<Mate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
-                if (mate == null || mate == nearMate || mate == farMate)
+                if (mate == null || questOwnedMates.Contains(mate))
                     continue;
                 foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
                     renderer.forceRenderingOff = true;
@@ -1952,21 +1961,24 @@ namespace MDPro3
                 Vector3.zero,
                 Quaternion.identity);
 
-            UpdateQuestMateAnchorFromField(core, 0, nearMateAnchor);
-            UpdateQuestMateAnchorFromField(core, 1, farMateAnchor);
+            if (!nearMatePlacementLocked)
+                nearMatePlacementLocked = UpdateQuestMateAnchorFromField(core, 0, nearMateAnchor);
+            if (!farMatePlacementLocked)
+                farMatePlacementLocked = UpdateQuestMateAnchorFromField(core, 1, farMateAnchor);
 
-            AttachQuestMate(core, 0, nearMateAnchor, QuestMateNearHeight);
-            AttachQuestMate(core, 1, farMateAnchor, QuestMateFarHeight);
+            EnsureQuestDuelMate(core, 0, nearMateAnchor, QuestMateNearHeight);
+            EnsureQuestDuelMate(core, 1, farMateAnchor, QuestMateFarHeight);
         }
 
-        private static void UpdateQuestMateAnchorFromField(OcgCore core, int controller, Transform anchor)
+        private static bool UpdateQuestMateAnchorFromField(OcgCore core, int controller, Transform anchor)
         {
             if (core == null || anchor == null)
-                return;
+                return false;
             var source = core.GetQuestMateSourceAnchor(controller);
             if (!QuestXrBootstrap.TryMapMdproFieldTransform(source, out var position, out var rotation))
-                return;
+                return false;
             anchor.SetPositionAndRotation(position, rotation);
+            return true;
         }
 
         private Transform EnsureMateAnchor(Transform anchor, string name, Vector3 localPosition, Quaternion localRotation)
@@ -1985,24 +1997,71 @@ namespace MDPro3
             return anchor;
         }
 
-        private void AttachQuestMate(OcgCore core, int controller, Transform anchor, float targetHeight)
+        private void EnsureQuestDuelMate(OcgCore core, int controller, Transform anchor, float targetHeight)
         {
-            var mate = core.GetQuestMate(controller);
-            if (mate == null || anchor == null)
+            if (core == null || anchor == null)
                 return;
 
-            core.AttachQuestMate(controller, anchor);
-            SetQuestOverlayLayer(mate.gameObject);
+            var sourceMate = core.GetQuestMate(controller);
+            if (sourceMate == null)
+                return;
+            var currentMate = controller == 0 ? questNearMate : questFarMate;
+            var currentCode = controller == 0 ? questNearMateCode : questFarMateCode;
+            var loading = controller == 0 ? questNearMateLoading : questFarMateLoading;
+            if (currentMate != null && currentCode == sourceMate.code)
+                return;
+            if (loading)
+                return;
 
-            foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
-                renderer.forceRenderingOff = false;
-            foreach (var animator in mate.GetComponentsInChildren<Animator>(true))
-                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-            foreach (var director in mate.GetComponentsInChildren<PlayableDirector>(true))
-                director.enabled = true;
+            StartCoroutine(LoadQuestDuelMate(controller, sourceMate.code, anchor, targetHeight));
+        }
 
-            if (normalizedQuestMates.Add(mate))
-                NormalizeQuestMateScale(mate, targetHeight);
+        private IEnumerator LoadQuestDuelMate(int controller, int code, Transform anchor, float targetHeight)
+        {
+            if (controller == 0)
+                questNearMateLoading = true;
+            else
+                questFarMateLoading = true;
+
+            var loader = ABLoader.LoadMateAsync(code);
+            while (loader.MoveNext())
+                yield return null;
+            var mate = loader.Current;
+            if (mate != null && anchor != null)
+            {
+                DestroyQuestDuelMate(controller);
+                questOwnedMates.Add(mate);
+                mate.name = nameof(QuestDuelWorldPresenter) + nameof(Mate) + controller;
+                mate.parent = anchor;
+                mate.transform.SetParent(anchor, false);
+                mate.transform.localPosition = Vector3.zero;
+                mate.transform.localRotation = Quaternion.identity;
+                SetQuestOverlayLayer(mate.gameObject);
+                DisableQuestMateCameraComponents(mate);
+                foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
+                    renderer.forceRenderingOff = false;
+                foreach (var animator in mate.GetComponentsInChildren<Animator>(true))
+                    animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                if (normalizedQuestMates.Add(mate))
+                    NormalizeQuestMateScale(mate, targetHeight);
+                if (controller == 0)
+                {
+                    questNearMate = mate;
+                    questNearMateCode = code;
+                }
+                else
+                {
+                    questFarMate = mate;
+                    questFarMateCode = code;
+                }
+                mate.gameObject.SetActive(true);
+                mate.Play(Mate.MateAction.Entry);
+            }
+
+            if (controller == 0)
+                questNearMateLoading = false;
+            else
+                questFarMateLoading = false;
         }
 
         private static void NormalizeQuestMateScale(Mate mate, float targetHeight)
@@ -2034,6 +2093,46 @@ namespace MDPro3
                     bounds.Encapsulate(renderer.bounds);
             }
             return hasBounds;
+        }
+
+        private static void DisableQuestMateCameraComponents(Mate mate)
+        {
+            if (mate == null)
+                return;
+            foreach (var camera in mate.GetComponentsInChildren<Camera>(true))
+                camera.enabled = false;
+            foreach (var listener in mate.GetComponentsInChildren<AudioListener>(true))
+                listener.enabled = false;
+            foreach (var canvas in mate.GetComponentsInChildren<Canvas>(true))
+                canvas.enabled = false;
+        }
+
+        private void DestroyQuestDuelMate(int controller)
+        {
+            var mate = controller == 0 ? questNearMate : questFarMate;
+            if (mate != null)
+            {
+                questOwnedMates.Remove(mate);
+                normalizedQuestMates.Remove(mate);
+                Destroy(mate.gameObject);
+            }
+            if (controller == 0)
+            {
+                questNearMate = null;
+                questNearMateCode = int.MinValue;
+            }
+            else
+            {
+                questFarMate = null;
+                questFarMateCode = int.MinValue;
+            }
+        }
+
+        private void DestroyQuestDuelMates()
+        {
+            DestroyQuestDuelMate(0);
+            DestroyQuestDuelMate(1);
+            questOwnedMates.Clear();
         }
 
         private void SchedulePresentation(float delay, Action action)
