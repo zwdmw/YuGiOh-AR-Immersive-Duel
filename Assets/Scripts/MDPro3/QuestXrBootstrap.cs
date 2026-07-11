@@ -4088,6 +4088,8 @@ namespace MDPro3
             normalizedPath = (sourceName + "/" + path).ToLowerInvariant();
             if (IsQuestDuelFieldResourceExcludedPath(normalizedPath))
                 return false;
+            if (HasQuestDuelFieldInteractiveDecorationAncestor(renderer.transform, sourceRoot))
+                return false;
             if (activeQuestDuelFieldProfile != null
                 && activeQuestDuelFieldProfile.ShouldHidePath(normalizedPath))
                 return false;
@@ -4112,6 +4114,20 @@ namespace MDPro3
                 return false;
 
             return true;
+        }
+
+        private static bool HasQuestDuelFieldInteractiveDecorationAncestor(Transform transform, Transform sourceRoot)
+        {
+            for (var current = transform; current != null && current != sourceRoot; current = current.parent)
+            {
+                var name = current.name;
+                if (name.StartsWith(nameof(Mate.MateAction.Tap), StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith(nameof(TouchScreenKeyboard).Substring(0, 5), StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith(nameof(UnityEngine.UI.Button.onClick).Substring(2), StringComparison.OrdinalIgnoreCase)
+                    || name.StartsWith(nameof(YgomGame.Bg.BgUnit.AvatarStandType), StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
 
         private static bool IsQuestDuelFieldDynamicVfxPath(string localPath)

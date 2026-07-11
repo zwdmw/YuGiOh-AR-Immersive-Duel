@@ -4896,7 +4896,7 @@ namespace MDPro3
                 {
                     if (renderer == null
                         || renderer.GetComponentInParent<QuestCardProxyHit>() != null
-                        || renderer.GetComponentInParent<Mate>() != null)
+                        || IsRendererOwnedByQuestMate(renderer))
                         continue;
 
                     cachedLegacyRenderers.Add(renderer);
@@ -4911,7 +4911,7 @@ namespace MDPro3
                 {
                     if (collider == null
                         || collider.GetComponentInParent<QuestCardProxyHit>() != null
-                        || collider.GetComponentInParent<Mate>() != null)
+                        || IsColliderOwnedByQuestMate(collider))
                         continue;
 
                     cachedLegacyColliders.Add(collider);
@@ -4978,6 +4978,39 @@ namespace MDPro3
                     hiddenLegacyRendererCount,
                     disabledLegacyColliderCount);
             }
+        }
+
+        private bool IsRendererOwnedByQuestMate(Renderer renderer)
+        {
+            return renderer != null && IsTransformOwnedByAttachedQuestMate(renderer.transform);
+        }
+
+        private bool IsColliderOwnedByQuestMate(Collider collider)
+        {
+            return collider != null && IsTransformOwnedByAttachedQuestMate(collider.transform);
+        }
+
+        private bool IsTransformOwnedByAttachedQuestMate(Transform candidate)
+        {
+            if (candidate == null)
+                return false;
+
+            var core = Program.instance == null ? null : Program.instance.ocgcore;
+            if (core == null)
+                return false;
+
+            for (var controller = 0; controller < 2; controller += 1)
+            {
+                var mate = core.GetQuestMate(controller);
+                if (mate == null || mate.transform.parent == null)
+                    continue;
+                if (mate.transform.parent != nearMateAnchor && mate.transform.parent != farMateAnchor)
+                    continue;
+                if (candidate == mate.transform || candidate.IsChildOf(mate.transform))
+                    return true;
+            }
+
+            return false;
         }
 
         private static bool SuppressLegacyRenderer(Renderer renderer)
