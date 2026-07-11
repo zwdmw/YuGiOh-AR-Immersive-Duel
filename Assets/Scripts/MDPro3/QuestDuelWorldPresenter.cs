@@ -3093,6 +3093,7 @@ namespace MDPro3
             var geometryScale = (profile == null ? 1f : profile.GeometryScale) * 1.35f;
             var secondary = profile == null ? color : profile.ResolveSecondaryColor(color);
             var effectPoint = ResolveCardWorldPoint(evt.Card) + Vector3.up * (1.65f * geometryScale);
+            PlaySummonWorldGate(effectPoint, color, secondary, evt.Weight, geometryScale, durationScale);
             PlaySummonMaterialConvergence(effectPoint, color, secondary, evt.Weight, geometryScale, 0.86f * durationScale);
             PlaySummonSignature(evt, color, profile);
             SendPresentationHaptic(DuelPresentationWeight.Light, evt.Controller, 0.55f);
@@ -3109,6 +3110,56 @@ namespace MDPro3
                 SendPresentationHaptic(evt.Weight, evt.Controller, profile == null ? 1f : profile.HapticScale);
             });
 
+        }
+
+        private void PlaySummonWorldGate(Vector3 center, Color primary, Color secondary, DuelPresentationWeight weight, float geometryScale, float durationScale)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var root = new GameObject(nameof(PlaySummonWorldGate));
+            SetQuestOverlayLayer(root);
+            root.transform.SetParent(presentationRoot, true);
+            var material = CreateMaterial(nameof(PlaySummonWorldGate), primary, false);
+            RegisterPresentationTransient(root, material);
+            var scale = ResolveWeightScale(weight) * geometryScale;
+            var halfWidth = 2.8f * scale;
+            var halfDepth = 2.1f * scale;
+            var height = 5.2f * scale;
+            var offsets = new[]
+            {
+                new Vector3(-halfWidth, 0f, -halfDepth),
+                new Vector3(halfWidth, 0f, -halfDepth),
+                new Vector3(-halfWidth, 0f, halfDepth),
+                new Vector3(halfWidth, 0f, halfDepth)
+            };
+
+            foreach (var offset in offsets)
+            {
+                var pillar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                SetQuestOverlayLayer(pillar);
+                Destroy(pillar.GetComponent<Collider>());
+                pillar.transform.SetParent(root.transform, true);
+                pillar.transform.position = center + offset + Vector3.up * (height * 0.5f);
+                pillar.transform.localScale = new Vector3(0.18f * scale, height, 0.18f * scale);
+                QuestCardProxy.ConfigureRenderer(pillar.GetComponent<MeshRenderer>(), material);
+            }
+
+            var crown = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            SetQuestOverlayLayer(crown);
+            Destroy(crown.GetComponent<Collider>());
+            crown.transform.SetParent(root.transform, true);
+            crown.transform.position = center + Vector3.up * height;
+            crown.transform.localScale = new Vector3(halfWidth * 2f, 0.16f * scale, 0.22f * scale);
+            QuestCardProxy.ConfigureRenderer(crown.GetComponent<MeshRenderer>(), material);
+
+            DOTween.Sequence().Join(DOTween.To(() => 0f, t =>
+            {
+                var pulse = 0.72f + Mathf.Sin(t * Mathf.PI * 6f) * 0.28f;
+                SetMaterialColor(material, Color.Lerp(primary, secondary, t) * pulse);
+                root.transform.localScale = Vector3.one * Mathf.Lerp(0.15f, 1f, Mathf.Clamp01(t * 2.5f));
+            }, 1f, 1.35f * durationScale).SetEase(Ease.OutCubic))
+                .OnComplete(() => DestroyPresentationTransient(root, material));
         }
 
         private void PlaySummonMaterialConvergence(Vector3 center, Color primary, Color secondary, DuelPresentationWeight weight, float geometryScale, float duration)

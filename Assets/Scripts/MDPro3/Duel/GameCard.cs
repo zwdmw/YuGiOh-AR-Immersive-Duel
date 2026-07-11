@@ -1402,7 +1402,7 @@ namespace MDPro3
                     }
                     else
                     {
-                        bool cutin = MonsterCutin.HasCutin(data.Id);
+                        bool cutin = !QuestXrBootstrap.IsQuestFastNativeDuelActive() && MonsterCutin.HasCutin(data.Id);
                         if (cutin)
                             MonsterCutin.Play(data.Id, (int)p.controller);
                         if (NeedStrongSummon(data))
@@ -1420,7 +1420,7 @@ namespace MDPro3
                 {
                     Program.instance.ocgcore.ignoreNextMoveLog = true;
 
-                    bool cutin = MonsterCutin.HasCutin(data.Id);
+                    bool cutin = !QuestXrBootstrap.IsQuestFastNativeDuelActive() && MonsterCutin.HasCutin(data.Id);
                     if (cutin)
                         MonsterCutin.Play(data.Id, (int)p.controller);
                     if (NeedStrongSummon(data))
@@ -1907,7 +1907,7 @@ namespace MDPro3
                     }
                     else
                     {
-                        bool cutin = MonsterCutin.HasCutin(data.Id);
+                        bool cutin = !QuestXrBootstrap.IsQuestFastNativeDuelActive() && MonsterCutin.HasCutin(data.Id);
                         if (cutin)
                             MonsterCutin.Play(data.Id, (int)p.controller);
                         if (NeedStrongSummon(data))
@@ -1925,7 +1925,7 @@ namespace MDPro3
                 {
                     Program.instance.ocgcore.ignoreNextMoveLog = true;
 
-                    bool cutin = MonsterCutin.HasCutin(data.Id);
+                    bool cutin = !QuestXrBootstrap.IsQuestFastNativeDuelActive() && MonsterCutin.HasCutin(data.Id);
                     if (cutin)
                         MonsterCutin.Play(data.Id, (int)p.controller);
                     if (NeedStrongSummon(data))
