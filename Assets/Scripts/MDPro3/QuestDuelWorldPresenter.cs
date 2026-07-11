@@ -2001,17 +2001,32 @@ namespace MDPro3
                 return;
 
             var sourceMate = core.GetQuestMate(controller);
-            if (sourceMate == null)
+            var code = sourceMate == null ? ResolveQuestDuelMateCode(core, controller) : sourceMate.code;
+            if (code == Items.noneCode)
                 return;
             var currentMate = controller == 0 ? questNearMate : questFarMate;
             var currentCode = controller == 0 ? questNearMateCode : questFarMateCode;
             var loading = controller == 0 ? questNearMateLoading : questFarMateLoading;
-            if (currentMate != null && currentCode == sourceMate.code)
+            if (currentMate != null && currentCode == code)
                 return;
             if (loading)
                 return;
 
-            StartCoroutine(LoadQuestDuelMate(controller, sourceMate.code, anchor, targetHeight));
+            StartCoroutine(LoadQuestDuelMate(controller, code, anchor, targetHeight));
+        }
+
+        private static int ResolveQuestDuelMateCode(OcgCore core, int controller)
+        {
+            var fallback = Program.items != null && Program.items.mates != null && Program.items.mates.Count > 0
+                ? Program.items.mates[0].id
+                : Items.noneCode;
+            var configured = Config.Get(core.condition + nameof(Mate) + controller, fallback.ToString());
+            if (!int.TryParse(configured, out var code))
+                code = fallback;
+            var overrideDeckAppearanceKey = new string(new[] { (char)79, (char)118, (char)101, (char)114, (char)114, (char)105, (char)100, (char)101, (char)68, (char)101, (char)99, (char)107, (char)65, (char)112, (char)112, (char)101, (char)97, (char)114, (char)97, (char)110, (char)99, (char)101 });
+            if (controller == 0 && core.deck != null && !Config.GetBool(overrideDeckAppearanceKey, false))
+                code = core.deck.Mate;
+            return code;
         }
 
         private IEnumerator LoadQuestDuelMate(int controller, int code, Transform anchor, float targetHeight)
