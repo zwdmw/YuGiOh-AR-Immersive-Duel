@@ -1937,6 +1937,8 @@ namespace MDPro3
                 if (mate == null || mate.GetComponentInParent<QuestMate3DProxy>() != null)
                     continue;
                 mate.enabled = false;
+                if (mate.gameObject.activeSelf)
+                    mate.gameObject.SetActive(false);
                 foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
                     renderer.forceRenderingOff = true;
                 foreach (var collider in mate.GetComponentsInChildren<Collider>(true))

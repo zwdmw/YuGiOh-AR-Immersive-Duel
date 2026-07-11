@@ -13,6 +13,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.InputSystem.UI;
+using UnityEngine.Playables;
 using UnityEngine.Rendering;
 using UnityEngine.SpatialTracking;
 using UnityEngine.UI;
@@ -1123,7 +1124,10 @@ namespace MDPro3
         {
 #if !UNITY_EDITOR && UNITY_ANDROID
             if (IsQuestDuelServantActive())
+            {
                 SetQuestMatePreviewVisible(false);
+                SuppressQuestNonFieldMateInstances();
+            }
             PreSuppressQuestDuelPresentation();
             SuppressQuestBlackOverlays();
             SuppressQuestLegacyDuelVisualsLate();
@@ -3150,6 +3154,26 @@ namespace MDPro3
             missingAssets = string.Join(", ", missing.ToArray());
             return missing.Count == 0;
 #endif
+        }
+
+        private static void SuppressQuestNonFieldMateInstances()
+        {
+            foreach (var mate in FindObjectsByType<Mate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (mate == null || mate.GetComponentInParent<QuestMate3DProxy>() != null)
+                    continue;
+
+                mate.enabled = false;
+                if (mate.gameObject.activeSelf)
+                    mate.gameObject.SetActive(false);
+                foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
+                    renderer.forceRenderingOff = true;
+                foreach (var director in mate.GetComponentsInChildren<PlayableDirector>(true))
+                {
+                    director.Stop();
+                    director.enabled = false;
+                }
+            }
         }
 
         private static bool QuestDuelFieldAssetExists(string resourcePath)
