@@ -14,6 +14,7 @@ namespace MDPro3
         private Quaternion lockedLocalRotation;
         private Vector3 lockedLocalScale;
         private bool initialized;
+        private float nextIdleActionTime;
         private readonly System.Collections.Generic.HashSet<Material> convertedMaterials = new System.Collections.Generic.HashSet<Material>();
 
         public int Code => mate == null ? 0 : mate.code;
@@ -37,6 +38,7 @@ namespace MDPro3
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             }
             LockPose();
+            ScheduleNextIdleAction();
             initialized = true;
         }
 
@@ -65,7 +67,10 @@ namespace MDPro3
             if (mate == null)
                 return;
             mate.parent = animationRoot;
-            mate.Play(action);
+            if (mate.type == Mate.MateType.MasterDuel)
+                PlayMasterDuelAction(action);
+            else
+                mate.Play(action);
         }
 
         private void PlayMasterDuelAction(Mate.MateAction action)
@@ -81,8 +86,41 @@ namespace MDPro3
                 Mate.MateAction.Tap => Mate.MateAction.Tap.ToString() + (Random.Range(0, 3) == 0 ? string.Empty : Random.Range(1, 3).ToString()),
                 _ => string.Empty
             };
-            if (!string.IsNullOrEmpty(animationName))
-                Tools.PlayAnimation(mate.transform, animationName);
+            PlayAnimatorAction(animationName);
+        }
+
+        private void PlayAnimatorAction(string animationName)
+        {
+            if (string.IsNullOrEmpty(animationName))
+                return;
+            foreach (var animator in mate.GetComponentsInChildren<Animator>(true))
+            {
+                if (animator == null || animator.runtimeAnimatorController == null)
+                    continue;
+                var triggered = false;
+                foreach (var parameter in animator.parameters)
+                    if (parameter.name == animationName && parameter.type == AnimatorControllerParameterType.Trigger)
+                    {
+                        animator.SetTrigger(animationName);
+                        triggered = true;
+                        break;
+                    }
+                if (!triggered && animator.HasState(0, Animator.StringToHash(animationName)))
+                    animator.CrossFadeInFixedTime(animationName, 0.12f, 0);
+            }
+        }
+
+        private void ScheduleNextIdleAction()
+        {
+            nextIdleActionTime = Time.unscaledTime + Random.Range(5.5f, 9.5f);
+        }
+
+        private void UpdateIdleAction()
+        {
+            if (mate == null || Time.unscaledTime < nextIdleActionTime)
+                return;
+            Play(Random.Range(0, 3) == 0 ? Mate.MateAction.Tap : Mate.MateAction.Random);
+            ScheduleNextIdleAction();
         }
 
         private void PlayCrossDuelAction(Mate.MateAction action)
@@ -349,6 +387,7 @@ namespace MDPro3
             transform.localPosition = lockedLocalPosition;
             transform.localRotation = lockedLocalRotation;
             transform.localScale = lockedLocalScale;
+            UpdateIdleAction();
         }
 
         private void OnDestroy()
