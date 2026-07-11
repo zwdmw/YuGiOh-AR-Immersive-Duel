@@ -3402,7 +3402,7 @@ namespace MDPro3
                 return 0;
 
             var copied = 0;
-            foreach (var sourceRenderer in source.GetComponentsInChildren<MeshRenderer>(true))
+            foreach (var sourceRenderer in source.GetComponentsInChildren<Renderer>(true))
             {
                 if (sourceRenderer == null)
                     continue;
@@ -3413,8 +3413,8 @@ namespace MDPro3
                 if (!IsQuestAndroidDuelFieldModelRendererAllowed(sourceRenderer, source.transform, source.name, out var normalizedPath))
                     continue;
 
-                var sourceFilter = sourceRenderer.GetComponent<MeshFilter>();
-                if (sourceFilter == null || sourceFilter.sharedMesh == null)
+                var sourceMesh = ResolveQuestDuelFieldSourceMesh(sourceRenderer, out var bakedSkinnedMesh);
+                if (sourceMesh == null)
                     continue;
 
                 var clone = new GameObject("QuestDuelFieldModel_" + sourceRenderer.transform.name);
@@ -3424,7 +3424,7 @@ namespace MDPro3
                 clone.transform.localScale = DivideVector3(sourceRenderer.transform.lossyScale, targetLayer.lossyScale);
 
                 var filter = clone.AddComponent<MeshFilter>();
-                filter.sharedMesh = sourceFilter.sharedMesh;
+                filter.sharedMesh = sourceMesh;
                 var renderer = clone.AddComponent<MeshRenderer>();
                 var fadeForSightline = IsQuestDuelFieldSightlineDecoration(sourceRenderer, normalizedPath);
                 renderer.sharedMaterials = CreateQuestDuelFieldModelMaterials(sourceRenderer, normalizedPath, fadeForSightline);
@@ -3463,13 +3463,52 @@ namespace MDPro3
                     if (selected.Length > 0)
                         selected.Append(" | ");
                     selected.Append(normalizedPath);
-                    selected.Append(trackAnimation ? "[animated]" : "[static]");
+                    selected.Append(bakedSkinnedMesh ? "[skinned-baked]" : trackAnimation ? "[animated]" : "[static]");
                 }
 
                 copied += 1;
             }
 
             return copied;
+        }
+
+        private Mesh ResolveQuestDuelFieldSourceMesh(Renderer sourceRenderer, out bool bakedSkinnedMesh)
+        {
+            bakedSkinnedMesh = false;
+            if (sourceRenderer is MeshRenderer)
+            {
+                var sourceFilter = sourceRenderer.GetComponent<MeshFilter>();
+                return sourceFilter == null ? null : sourceFilter.sharedMesh;
+            }
+
+            if (!(sourceRenderer is SkinnedMeshRenderer skinnedRenderer) || skinnedRenderer.sharedMesh == null)
+                return null;
+
+            try
+            {
+                var bakedMesh = new Mesh
+                {
+                    name = "QuestBakedFieldMesh_" + skinnedRenderer.name
+                };
+                skinnedRenderer.BakeMesh(bakedMesh);
+                if (bakedMesh.vertexCount <= 0)
+                {
+                    Destroy(bakedMesh);
+                    return null;
+                }
+
+                bakedSkinnedMesh = true;
+                questDuelFieldSurfaceMeshes.Add(bakedMesh);
+                return bakedMesh;
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarningFormat(
+                    "Quest MDPro field skinned mesh bake failed. Path={0}, Error={1}",
+                    GetTransformPath(skinnedRenderer.transform),
+                    exception.Message);
+                return null;
+            }
         }
 
         private static bool IsQuestDuelFieldRendererAuthoredVisible(Renderer renderer, Transform sourceRoot)
