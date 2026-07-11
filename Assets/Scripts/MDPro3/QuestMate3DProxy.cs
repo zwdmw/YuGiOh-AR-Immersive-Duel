@@ -15,6 +15,9 @@ namespace MDPro3
         private Vector3 lockedLocalScale;
         private bool initialized;
         private float nextIdleActionTime;
+        private PlayableGraph actionGraph;
+        private Animator actionAnimator;
+        private float actionEndTime;
         private readonly System.Collections.Generic.HashSet<Material> convertedMaterials = new System.Collections.Generic.HashSet<Material>();
 
         public int Code => mate == null ? 0 : mate.code;
@@ -93,6 +96,8 @@ namespace MDPro3
         {
             if (string.IsNullOrEmpty(animationName))
                 return;
+            AnimationClip fallbackClip = null;
+            Animator fallbackAnimator = null;
             foreach (var animator in mate.GetComponentsInChildren<Animator>(true))
             {
                 if (animator == null || animator.runtimeAnimatorController == null)
@@ -106,8 +111,81 @@ namespace MDPro3
                         break;
                     }
                 if (!triggered && animator.HasState(0, Animator.StringToHash(animationName)))
+                {
                     animator.CrossFadeInFixedTime(animationName, 0.12f, 0);
+                    return;
+                }
+                var clip = FindAnimationClip(animator.runtimeAnimatorController.animationClips, animationName);
+                if (clip != null && (fallbackClip == null || clip.length > fallbackClip.length))
+                {
+                    fallbackClip = clip;
+                    fallbackAnimator = animator;
+                }
+                if (triggered)
+                    return;
             }
+            if (fallbackAnimator != null && fallbackClip != null)
+                PlayAnimationClip(fallbackAnimator, fallbackClip);
+        }
+
+        private static AnimationClip FindAnimationClip(AnimationClip[] clips, string requestedName)
+        {
+            if (clips == null)
+                return null;
+            var requested = NormalizeAnimationName(requestedName);
+            AnimationClip fallback = null;
+            foreach (var clip in clips)
+            {
+                if (clip == null)
+                    continue;
+                var candidate = NormalizeAnimationName(clip.name);
+                if (candidate == requested)
+                    return clip;
+                if (candidate.Contains(requested) || requested.Contains(candidate))
+                    fallback = clip;
+                if (fallback == null && requested.StartsWith(NormalizeAnimationName(Mate.MateAction.Random.ToString())) && candidate.Contains(NormalizeAnimationName(Mate.MateAction.Random.ToString())))
+                    fallback = clip;
+                if (fallback == null && requested.StartsWith(NormalizeAnimationName(Mate.MateAction.Tap.ToString())) && candidate.Contains(NormalizeAnimationName(Mate.MateAction.Tap.ToString())))
+                    fallback = clip;
+            }
+            return fallback;
+        }
+
+        private static string NormalizeAnimationName(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+                return string.Empty;
+            var chars = new System.Text.StringBuilder(value.Length);
+            foreach (var character in value)
+                if (char.IsLetterOrDigit(character))
+                    chars.Append(char.ToLowerInvariant(character));
+            return chars.ToString();
+        }
+
+        private void PlayAnimationClip(Animator animator, AnimationClip clip)
+        {
+            StopActionGraph(true);
+            actionGraph = PlayableGraph.Create(nameof(QuestMate3DProxy) + Code);
+            actionGraph.SetTimeUpdateMode(DirectorUpdateMode.UnscaledGameTime);
+            var playable = AnimationClipPlayable.Create(actionGraph, clip);
+            var output = AnimationPlayableOutput.Create(actionGraph, nameof(QuestMate3DProxy), animator);
+            output.SetSourcePlayable(playable);
+            actionAnimator = animator;
+            actionEndTime = Time.unscaledTime + Mathf.Max(clip.length, 0.1f);
+            actionGraph.Play();
+        }
+
+        private void StopActionGraph(bool rebindAnimator)
+        {
+            if (actionGraph.IsValid())
+                actionGraph.Destroy();
+            if (rebindAnimator && actionAnimator != null)
+            {
+                actionAnimator.Rebind();
+                actionAnimator.Update(0f);
+            }
+            actionAnimator = null;
+            actionEndTime = 0f;
         }
 
         private void ScheduleNextIdleAction()
@@ -387,11 +465,14 @@ namespace MDPro3
             transform.localPosition = lockedLocalPosition;
             transform.localRotation = lockedLocalRotation;
             transform.localScale = lockedLocalScale;
+            if (actionGraph.IsValid() && Time.unscaledTime >= actionEndTime)
+                StopActionGraph(true);
             UpdateIdleAction();
         }
 
         private void OnDestroy()
         {
+            StopActionGraph(false);
             convertedMaterials.Clear();
         }
     }
