@@ -654,8 +654,8 @@ namespace MDPro3
         private Transform proxyRoot;
         private Transform nearMateAnchor;
         private Transform farMateAnchor;
-        private Mate questNearMate;
-        private Mate questFarMate;
+        private QuestMate3DProxy questNearMate;
+        private QuestMate3DProxy questFarMate;
         private int questNearMateCode = int.MinValue;
         private int questFarMateCode = int.MinValue;
         private bool questNearMateLoading;
@@ -679,8 +679,6 @@ namespace MDPro3
         private static Mesh sharedQuadMesh;
         private readonly Dictionary<GameCard, QuestCardProxy> cardProxies = new Dictionary<GameCard, QuestCardProxy>();
         private readonly Dictionary<GameCard, Tween> cardMoveTweens = new Dictionary<GameCard, Tween>();
-        private readonly HashSet<Mate> normalizedQuestMates = new HashSet<Mate>();
-        private readonly HashSet<Mate> questOwnedMates = new HashSet<Mate>();
         private readonly Dictionary<string, QuestPileProxy> pileProxies = new Dictionary<string, QuestPileProxy>();
         private readonly List<PresentationTransient> presentationTransients = new List<PresentationTransient>();
         private readonly List<Tween> pendingPresentationTweens = new List<Tween>();
@@ -1934,7 +1932,7 @@ namespace MDPro3
 
             foreach (var mate in FindObjectsByType<Mate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
-                if (mate == null || questOwnedMates.Contains(mate))
+                if (mate == null)
                     continue;
                 foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
                     renderer.forceRenderingOff = true;
@@ -2030,32 +2028,28 @@ namespace MDPro3
             if (mate != null && anchor != null)
             {
                 DestroyQuestDuelMate(controller);
-                questOwnedMates.Add(mate);
-                mate.name = nameof(QuestDuelWorldPresenter) + nameof(Mate) + controller;
-                mate.parent = anchor;
+                mate.gameObject.SetActive(false);
                 mate.transform.SetParent(anchor, false);
                 mate.transform.localPosition = Vector3.zero;
                 mate.transform.localRotation = Quaternion.identity;
                 SetQuestOverlayLayer(mate.gameObject);
-                DisableQuestMateCameraComponents(mate);
-                foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
-                    renderer.forceRenderingOff = false;
-                foreach (var animator in mate.GetComponentsInChildren<Animator>(true))
-                    animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
-                if (normalizedQuestMates.Add(mate))
-                    NormalizeQuestMateScale(mate, targetHeight);
+                var proxy = mate.gameObject.AddComponent<QuestMate3DProxy>();
+                proxy.Initialize(mate);
+                yield return null;
+                NormalizeQuestMateScale(proxy.transform, targetHeight);
+                proxy.LockPose();
                 if (controller == 0)
                 {
-                    questNearMate = mate;
+                    questNearMate = proxy;
                     questNearMateCode = code;
                 }
                 else
                 {
-                    questFarMate = mate;
+                    questFarMate = proxy;
                     questFarMateCode = code;
                 }
-                mate.gameObject.SetActive(true);
-                mate.Play(Mate.MateAction.Entry);
+                proxy.gameObject.SetActive(true);
+                proxy.Play(Mate.MateAction.Entry);
             }
 
             if (controller == 0)
@@ -2064,7 +2058,7 @@ namespace MDPro3
                 questFarMateLoading = false;
         }
 
-        private static void NormalizeQuestMateScale(Mate mate, float targetHeight)
+        private static void NormalizeQuestMateScale(Transform mate, float targetHeight)
         {
             var renderers = mate.GetComponentsInChildren<Renderer>(true);
             var bounds = new Bounds();
@@ -2072,9 +2066,9 @@ namespace MDPro3
             if (!hasBounds || bounds.size.y < 0.01f)
                 return;
 
-            mate.transform.localScale *= Mathf.Clamp(targetHeight / bounds.size.y, 0.12f, 8f);
+            mate.localScale *= Mathf.Clamp(targetHeight / bounds.size.y, 0.12f, 8f);
             if (TryGetQuestMateBounds(renderers, ref bounds))
-                mate.transform.position += Vector3.up * (mate.transform.position.y - bounds.min.y);
+                mate.position += Vector3.up * (mate.position.y - bounds.min.y);
         }
 
         private static bool TryGetQuestMateBounds(Renderer[] renderers, ref Bounds bounds)
@@ -2095,25 +2089,11 @@ namespace MDPro3
             return hasBounds;
         }
 
-        private static void DisableQuestMateCameraComponents(Mate mate)
-        {
-            if (mate == null)
-                return;
-            foreach (var camera in mate.GetComponentsInChildren<Camera>(true))
-                camera.enabled = false;
-            foreach (var listener in mate.GetComponentsInChildren<AudioListener>(true))
-                listener.enabled = false;
-            foreach (var canvas in mate.GetComponentsInChildren<Canvas>(true))
-                canvas.enabled = false;
-        }
-
         private void DestroyQuestDuelMate(int controller)
         {
             var mate = controller == 0 ? questNearMate : questFarMate;
             if (mate != null)
             {
-                questOwnedMates.Remove(mate);
-                normalizedQuestMates.Remove(mate);
                 Destroy(mate.gameObject);
             }
             if (controller == 0)
@@ -2132,7 +2112,6 @@ namespace MDPro3
         {
             DestroyQuestDuelMate(0);
             DestroyQuestDuelMate(1);
-            questOwnedMates.Clear();
         }
 
         private void SchedulePresentation(float delay, Action action)
