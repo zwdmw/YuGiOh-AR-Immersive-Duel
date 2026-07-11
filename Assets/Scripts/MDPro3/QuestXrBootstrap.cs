@@ -8769,6 +8769,8 @@ namespace MDPro3
                     SetQuestDuelWorldScale(worldScale);
 
                 ApplyQuestDuelWorldUserTransform();
+                ApplyQuestDebugForcedView(DuelEyePosition + questPlayerWorldOffset, lookAt, yawOffset);
+                lastQuestDebugForcedViewApplyTime = Time.unscaledTime;
 
                 Debug.LogFormat(
                     "Quest debug auto frame applied. View={0}, PlayerOffset={1}, LookAt={2}, Yaw={3:F1}, DuelWorldScale={4:F2}, ForcedRotation={5}",
@@ -8780,12 +8782,6 @@ namespace MDPro3
                     QuestRuntimeDebugSettings.AutoFrameDuelView);
             }
 
-            const float refreshInterval = 0.5f;
-            if (Time.unscaledTime - lastQuestDebugForcedViewApplyTime < refreshInterval)
-                return;
-
-            ApplyQuestDebugForcedView(DuelEyePosition + questPlayerWorldOffset, lookAt, yawOffset);
-            lastQuestDebugForcedViewApplyTime = Time.unscaledTime;
         }
 
         private void ResetQuestDebugAutoDuelActions()
