@@ -663,6 +663,7 @@ namespace MDPro3
         private static Texture2D preferredCardBackTexture;
         private static Mesh sharedQuadMesh;
         private readonly Dictionary<GameCard, QuestCardProxy> cardProxies = new Dictionary<GameCard, QuestCardProxy>();
+        private readonly Dictionary<GameCard, Tween> cardMoveTweens = new Dictionary<GameCard, Tween>();
         private readonly Dictionary<string, QuestPileProxy> pileProxies = new Dictionary<string, QuestPileProxy>();
         private readonly List<PresentationTransient> presentationTransients = new List<PresentationTransient>();
         private readonly List<Tween> pendingPresentationTweens = new List<Tween>();
@@ -2015,6 +2016,8 @@ namespace MDPro3
             if (evt == null)
                 return;
 
+            PlayCardProxyMove(evt);
+
             switch (evt.MoveKind)
             {
                 case DuelPresentationMoveKind.Draw:
@@ -2032,6 +2035,64 @@ namespace MDPro3
                     PlayMoveLine(evt, new Color(1f, 0.78f, 0.28f, 0.70f));
                     PlayCardPulse(evt.Card, new Color(1f, 0.78f, 0.28f, 0.58f), DuelPresentationWeight.Medium, 1.0f);
                     break;
+            }
+        }
+
+        private void PlayCardProxyMove(DuelPresentationEvent evt, int retryCount = 0)
+        {
+            if (evt?.Card == null || evt.From == null || evt.To == null || proxyRoot == null)
+                return;
+            if (!cardProxies.TryGetValue(evt.Card, out var proxy) || proxy?.Transform == null || !proxy.Root.activeInHierarchy)
+            {
+                if (retryCount < 4)
+                    SchedulePresentation(0.04f, () => PlayCardProxyMove(evt, retryCount + 1));
+                return;
+            }
+
+            if (cardMoveTweens.TryGetValue(evt.Card, out var previousTween) && previousTween != null && previousTween.IsActive())
+                previousTween.Kill(false);
+
+            var fromWorld = ResolveGpsWorldPoint(evt.From, evt.Card);
+            var targetLocal = ResolveQuestCardLocalPosition(evt.Card);
+            var fromLocal = proxyRoot.InverseTransformPoint(fromWorld);
+            var planarDistance = Vector3.Distance(
+                new Vector3(fromLocal.x, 0f, fromLocal.z),
+                new Vector3(targetLocal.x, 0f, targetLocal.z));
+            var lift = Mathf.Clamp(planarDistance * 0.16f, 1.1f, 4.8f);
+            var middle = Vector3.Lerp(fromLocal, targetLocal, 0.5f) + Vector3.up * lift;
+            var duration = ResolveCardMoveDuration(evt.MoveKind, planarDistance);
+
+            proxy.Transform.DOKill(false);
+            proxy.Transform.localPosition = fromLocal;
+            var tween = proxy.Transform
+                .DOLocalPath(new[] { fromLocal, middle, targetLocal }, duration, PathType.CatmullRom, PathMode.Full3D, 12)
+                .SetEase(Ease.InOutCubic)
+                .OnComplete(() =>
+                {
+                    cardMoveTweens.Remove(evt.Card);
+                    if (proxy.Transform != null)
+                        proxy.Transform.localPosition = ResolveQuestCardLocalPosition(evt.Card);
+                })
+                .OnKill(() => cardMoveTweens.Remove(evt.Card));
+            cardMoveTweens[evt.Card] = tween;
+        }
+
+        private static float ResolveCardMoveDuration(DuelPresentationMoveKind moveKind, float distance)
+        {
+            var duration = Mathf.Clamp(0.18f + distance * 0.012f, 0.22f, 0.62f);
+            switch (moveKind)
+            {
+                case DuelPresentationMoveKind.Draw:
+                case DuelPresentationMoveKind.ToHand:
+                    return duration * 0.86f;
+                case DuelPresentationMoveKind.Material:
+                case DuelPresentationMoveKind.Overlay:
+                    return duration * 0.78f;
+                case DuelPresentationMoveKind.Destroyed:
+                case DuelPresentationMoveKind.Banished:
+                    return duration * 1.08f;
+                default:
+                    return duration;
             }
         }
 
@@ -3561,7 +3622,8 @@ namespace MDPro3
             localPosition = ApplyQuestCardInteractionLift(localPosition, card, interactionState, card == hoveredCard);
             var localRotation = ResolveQuestCardLocalRotation(card);
             var localScale = ResolveQuestCardLocalScale(card, interactionState, card == hoveredCard);
-            proxy.Transform.localPosition = localPosition;
+            if (!cardMoveTweens.TryGetValue(card, out var moveTween) || moveTween == null || !moveTween.IsActive())
+                proxy.Transform.localPosition = localPosition;
             proxy.Transform.localRotation = localRotation;
             proxy.Transform.localScale = localScale;
 
@@ -4521,6 +4583,11 @@ namespace MDPro3
 
         private void DestroyAllProxies()
         {
+            foreach (var tween in cardMoveTweens.Values)
+                if (tween != null && tween.IsActive())
+                    tween.Kill(false);
+            cardMoveTweens.Clear();
+
             foreach (var proxy in cardProxies.Values)
                 DestroyCardProxy(proxy);
             cardProxies.Clear();
@@ -4535,6 +4602,13 @@ namespace MDPro3
         {
             if (proxy == null)
                 return;
+
+            if (proxy.Card != null && cardMoveTweens.TryGetValue(proxy.Card, out var moveTween))
+            {
+                if (moveTween != null && moveTween.IsActive())
+                    moveTween.Kill(false);
+                cardMoveTweens.Remove(proxy.Card);
+            }
 
             ReleaseProxyFaceMaterial(proxy);
             ReleaseProxyPortraitMaterial(proxy);
