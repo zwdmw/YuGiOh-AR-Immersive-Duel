@@ -14,9 +14,6 @@ namespace MDPro3
         private Quaternion lockedLocalRotation;
         private Vector3 lockedLocalScale;
         private bool initialized;
-        private float nextIdleActionTime;
-        private Light keyLight;
-        private Light fillLight;
         private readonly System.Collections.Generic.HashSet<Material> convertedMaterials = new System.Collections.Generic.HashSet<Material>();
 
         public int Code => mate == null ? 0 : mate.code;
@@ -34,14 +31,12 @@ namespace MDPro3
 
             DisableNonWorldPresentationComponents();
             ConvertModelMaterialsToWorldSpace();
-            EnsureWorldLighting();
             foreach (var animator in GetComponentsInChildren<Animator>(true))
             {
                 animator.applyRootMotion = false;
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             }
             LockPose();
-            ScheduleNextIdleAction();
             initialized = true;
         }
 
@@ -70,10 +65,7 @@ namespace MDPro3
             if (mate == null)
                 return;
             mate.parent = animationRoot;
-            if (mate.type == Mate.MateType.MasterDuel)
-                PlayMasterDuelAction(action);
-            else
-                mate.Play(action);
+            mate.Play(action);
         }
 
         private void PlayMasterDuelAction(Mate.MateAction action)
@@ -89,28 +81,8 @@ namespace MDPro3
                 Mate.MateAction.Tap => Mate.MateAction.Tap.ToString() + (Random.Range(0, 3) == 0 ? string.Empty : Random.Range(1, 3).ToString()),
                 _ => string.Empty
             };
-            PlayAnimatorAction(animationName);
-        }
-
-        private void PlayAnimatorAction(string animationName)
-        {
-            if (string.IsNullOrEmpty(animationName))
-                return;
-            foreach (var animator in mate.GetComponentsInChildren<Animator>(true))
-            {
-                if (animator == null || animator.runtimeAnimatorController == null)
-                    continue;
-                var triggered = false;
-                foreach (var parameter in animator.parameters)
-                    if (parameter.name == animationName && parameter.type == AnimatorControllerParameterType.Trigger)
-                    {
-                        animator.SetTrigger(animationName);
-                        triggered = true;
-                        break;
-                    }
-                if (!triggered && animator.HasState(0, Animator.StringToHash(animationName)))
-                    animator.CrossFadeInFixedTime(animationName, 0.12f, 0);
-            }
+            if (!string.IsNullOrEmpty(animationName))
+                Tools.PlayAnimation(mate.transform, animationName);
         }
 
         private void PlayCrossDuelAction(Mate.MateAction action)
@@ -193,7 +165,7 @@ namespace MDPro3
 
         private void ConvertModelMaterialsToWorldSpace()
         {
-            var shader = Shader.Find(BuildAscii(85, 110, 105, 118, 101, 114, 115, 97, 108, 32, 82, 101, 110, 100, 101, 114, 32, 80, 105, 112, 101, 108, 105, 110, 101, 47, 76, 105, 116));
+            var shader = Shader.Find(BuildAscii(85, 110, 105, 118, 101, 114, 115, 97, 108, 32, 82, 101, 110, 100, 101, 114, 32, 80, 105, 112, 101, 108, 105, 110, 101, 47, 85, 110, 108, 105, 116));
             if (shader == null)
                 return;
             foreach (var renderer in GetComponentsInChildren<Renderer>(true))
@@ -369,41 +341,6 @@ namespace MDPro3
             return new string(value);
         }
 
-        private void EnsureWorldLighting()
-        {
-            keyLight = CreateWorldLight(nameof(keyLight), new Color(1f, 0.90f, 0.78f, 1f), 5.2f, new Vector3(-12f, 24f, -14f));
-            fillLight = CreateWorldLight(nameof(fillLight), new Color(0.48f, 0.72f, 1f, 1f), 3.1f, new Vector3(13f, 18f, 8f));
-        }
-
-        private Light CreateWorldLight(string lightName, Color color, float intensity, Vector3 localPosition)
-        {
-            var lightObject = new GameObject(lightName);
-            lightObject.transform.SetParent(transform, false);
-            lightObject.transform.localPosition = localPosition;
-            lightObject.layer = gameObject.layer;
-            var light = lightObject.AddComponent<Light>();
-            light.type = LightType.Point;
-            light.color = color;
-            light.intensity = intensity;
-            light.range = 34f;
-            light.shadows = LightShadows.None;
-            light.cullingMask = 1 << gameObject.layer;
-            return light;
-        }
-
-        private void ScheduleNextIdleAction()
-        {
-            nextIdleActionTime = Time.unscaledTime + Random.Range(5.5f, 9.5f);
-        }
-
-        private void UpdateIdleAction()
-        {
-            if (mate == null || Time.unscaledTime < nextIdleActionTime)
-                return;
-            Play(Random.Range(0, 3) == 0 ? Mate.MateAction.Tap : Mate.MateAction.Random);
-            ScheduleNextIdleAction();
-        }
-
         private void LateUpdate()
         {
             if (!initialized)
@@ -412,7 +349,6 @@ namespace MDPro3
             transform.localPosition = lockedLocalPosition;
             transform.localRotation = lockedLocalRotation;
             transform.localScale = lockedLocalScale;
-            UpdateIdleAction();
         }
 
         private void OnDestroy()
