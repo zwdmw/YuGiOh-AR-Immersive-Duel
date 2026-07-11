@@ -1934,7 +1934,7 @@ namespace MDPro3
 
             foreach (var mate in FindObjectsByType<Mate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
-                if (mate == null || mate.GetComponent<QuestMate3DProxy>() != null)
+                if (mate == null || mate.GetComponentInParent<QuestMate3DProxy>() != null)
                     continue;
                 mate.enabled = false;
                 foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
@@ -2065,15 +2065,29 @@ namespace MDPro3
             {
                 DestroyQuestDuelMate(controller);
                 mate.gameObject.SetActive(false);
-                mate.transform.SetParent(anchor, false);
+                var actorObject = new GameObject(nameof(QuestMate3DProxy) + ((char)95) + code);
+                SetQuestOverlayLayer(actorObject);
+                var actor = actorObject.transform;
+                actor.SetParent(anchor, false);
+                actor.localPosition = Vector3.zero;
+                actor.localRotation = Quaternion.identity;
+                actor.localScale = Vector3.one;
+                var calibrationObject = new GameObject(nameof(QuestMate3DProxy) + nameof(Transform));
+                SetQuestOverlayLayer(calibrationObject);
+                var calibrationRoot = calibrationObject.transform;
+                calibrationRoot.SetParent(actor, false);
+                calibrationRoot.localPosition = Vector3.zero;
+                calibrationRoot.localRotation = Quaternion.identity;
+                calibrationRoot.localScale = Vector3.one;
+                mate.transform.SetParent(calibrationRoot, false);
                 mate.transform.localPosition = Vector3.zero;
                 mate.transform.localRotation = Quaternion.identity;
                 SetQuestOverlayLayer(mate.gameObject);
-                var proxy = mate.gameObject.AddComponent<QuestMate3DProxy>();
-                proxy.Initialize(mate);
+                var proxy = actorObject.AddComponent<QuestMate3DProxy>();
+                proxy.Initialize(mate, calibrationRoot);
                 yield return null;
                 proxy.PrepareForDisplay();
-                NormalizeQuestMateScale(proxy.transform, targetHeight);
+                NormalizeQuestMateScale(calibrationRoot, targetHeight);
                 proxy.LockPose();
                 if (controller == 0)
                 {
@@ -2085,6 +2099,7 @@ namespace MDPro3
                     questFarMate = proxy;
                     questFarMateCode = code;
                 }
+                mate.gameObject.SetActive(true);
                 proxy.gameObject.SetActive(true);
                 proxy.PrepareForDisplay();
                 proxy.Play(Mate.MateAction.Entry);
