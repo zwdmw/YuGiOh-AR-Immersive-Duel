@@ -1044,6 +1044,28 @@ namespace MDPro3
                 : activeInstance.duelWorldAnchor;
         }
 
+        public static bool TryGetQuestDuelMateSlotPose(int controller, out Vector3 localPosition, out Quaternion localRotation)
+        {
+            localPosition = Vector3.zero;
+            localRotation = Quaternion.identity;
+            if (activeInstance == null || activeInstance.questDuelFieldRoot == null)
+                return false;
+
+            var sourceRoot = controller == 0 ? activeInstance.questNearField : activeInstance.questFarField;
+            if (sourceRoot == null)
+                return false;
+            var markerName = controller == 0
+                ? new string(new[] { (char)80, (char)79, (char)83, (char)95, (char)65, (char)118, (char)97, (char)116, (char)97, (char)114, (char)95, (char)110, (char)101, (char)97, (char)114 })
+                : new string(new[] { (char)80, (char)79, (char)83, (char)95, (char)65, (char)118, (char)97, (char)116, (char)97, (char)114, (char)95, (char)102, (char)97, (char)114 });
+            var marker = sourceRoot.transform.GetChildByName(markerName);
+            if (marker == null)
+                return false;
+
+            localPosition = activeInstance.questDuelFieldRoot.InverseTransformPoint(marker.position);
+            localRotation = Quaternion.Inverse(activeInstance.questDuelFieldRoot.rotation) * marker.rotation;
+            return true;
+        }
+
         private void AuditQuestVisibleCharacterRenderers(bool duelServantActive)
         {
             if (!duelServantActive || !QuestRuntimeDebugSettings.VerboseDiagnostics)
