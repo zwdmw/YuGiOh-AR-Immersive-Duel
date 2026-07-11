@@ -867,7 +867,7 @@ namespace MDPro3
         public static bool PrepareQuestMatePreview(Mate mate)
         {
 #if !UNITY_EDITOR && UNITY_ANDROID
-            if (activeInstance == null || mate == null || IsQuestNativeDuelActive())
+            if (activeInstance == null || mate == null || IsQuestDuelServantActive())
                 return false;
 
             activeInstance.AttachMatePreviewToWorld(mate);
@@ -972,6 +972,7 @@ namespace MDPro3
             ConfigureFloorTrackingOrigin();
             PreSuppressQuestDuelPresentation();
             var questNativeDuelActive = IsQuestNativeDuelActive();
+            var questDuelServantActive = IsQuestDuelServantActive();
             if (!wasQuestNativeDuelActive && questNativeDuelActive)
             {
                 SetQuestMatePreviewVisible(false);
@@ -987,7 +988,7 @@ namespace MDPro3
                 ForceQuestMainMenuUiRecovery("duel-state-exit");
             }
             wasQuestNativeDuelActive = questNativeDuelActive;
-            if (questNativeDuelActive)
+            if (questDuelServantActive)
                 SetQuestMatePreviewVisible(false);
             ConfigureMdproCameras();
             MaintainQuestWorldVisibility();
@@ -1054,7 +1055,7 @@ namespace MDPro3
         private void LateUpdate()
         {
 #if !UNITY_EDITOR && UNITY_ANDROID
-            if (IsQuestNativeDuelActive())
+            if (IsQuestDuelServantActive())
                 SetQuestMatePreviewVisible(false);
             PreSuppressQuestDuelPresentation();
             SuppressQuestBlackOverlays();
@@ -7583,6 +7584,12 @@ namespace MDPro3
                 return true;
 
             return false;
+        }
+
+        private static bool IsQuestDuelServantActive()
+        {
+            var core = Program.instance == null ? null : Program.instance.ocgcore;
+            return IsOcgCoreVisibleServant(core);
         }
 
         private void EnsureWorldCanvasPanel(Canvas canvas)
