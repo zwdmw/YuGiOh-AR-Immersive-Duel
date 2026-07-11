@@ -8,23 +8,13 @@ namespace MDPro3
     [DefaultExecutionOrder(32000)]
     public sealed class QuestMate3DProxy : MonoBehaviour
     {
-        private sealed class MaterialBinding
-        {
-            public Material Source;
-            public Material Target;
-            public string BaseTextureProperty;
-            public string NormalTextureProperty;
-            public string EmissionTextureProperty;
-        }
-
         private Mate mate;
         private Transform animationRoot;
         private Vector3 lockedLocalPosition;
         private Quaternion lockedLocalRotation;
         private Vector3 lockedLocalScale;
         private bool initialized;
-        private readonly System.Collections.Generic.List<Material> convertedMaterials = new System.Collections.Generic.List<Material>();
-        private readonly System.Collections.Generic.List<MaterialBinding> materialBindings = new System.Collections.Generic.List<MaterialBinding>();
+        private readonly System.Collections.Generic.HashSet<Material> convertedMaterials = new System.Collections.Generic.HashSet<Material>();
 
         public int Code => mate == null ? 0 : mate.code;
 
@@ -36,7 +26,7 @@ namespace MDPro3
             if (mate != null)
             {
                 mate.parent = animationRoot;
-                mate.enabled = false;
+                mate.enabled = true;
             }
 
             DisableNonWorldPresentationComponents();
@@ -175,7 +165,7 @@ namespace MDPro3
 
         private void ConvertModelMaterialsToWorldSpace()
         {
-            var shader = Shader.Find(new string(new[] { (char)85, (char)110, (char)105, (char)118, (char)101, (char)114, (char)115, (char)97, (char)108, (char)32, (char)82, (char)101, (char)110, (char)100, (char)101, (char)114, (char)32, (char)80, (char)105, (char)112, (char)101, (char)108, (char)105, (char)110, (char)101, (char)47, (char)76, (char)105, (char)116 }));
+            var shader = Shader.Find(BuildAscii(85, 110, 105, 118, 101, 114, 115, 97, 108, 32, 82, 101, 110, 100, 101, 114, 32, 80, 105, 112, 101, 108, 105, 110, 101, 47, 85, 110, 108, 105, 116));
             if (shader == null)
                 return;
             foreach (var renderer in GetComponentsInChildren<Renderer>(true))
@@ -183,55 +173,62 @@ namespace MDPro3
                 if (renderer == null || renderer is ParticleSystemRenderer || renderer is TrailRenderer || renderer is LineRenderer)
                     continue;
                 var sourceMaterials = renderer.sharedMaterials;
-                var targetMaterials = new Material[sourceMaterials.Length];
                 for (var i = 0; i < sourceMaterials.Length; i++)
                 {
                     var source = sourceMaterials[i];
                     if (source == null || source.shader == null || source.shader.name.StartsWith(new string(new[] { (char)85, (char)110, (char)105, (char)118, (char)101, (char)114, (char)115, (char)97, (char)108, (char)32, (char)82, (char)101, (char)110, (char)100, (char)101, (char)114, (char)32, (char)80, (char)105, (char)112, (char)101, (char)108, (char)105, (char)110, (char)101 }), System.StringComparison.Ordinal))
                     {
-                        targetMaterials[i] = source;
                         continue;
                     }
-                    var target = new Material(shader);
-                    target.name = source.name + nameof(QuestMate3DProxy);
                     var baseTextureProperty = FindTextureProperty(source, false);
                     var baseTexture = string.IsNullOrEmpty(baseTextureProperty) ? source.mainTexture : source.GetTexture(baseTextureProperty);
                     var baseColor = FindBaseColor(source);
-                    target.mainTexture = baseTexture;
-                    target.color = baseColor;
-                    if (target.HasProperty(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)77, (char)97, (char)112 })))
+                    var normalTextureProperty = FindTextureProperty(source, true);
+                    var normalTexture = string.IsNullOrEmpty(normalTextureProperty) ? null : source.GetTexture(normalTextureProperty);
+                    var normalScale = string.IsNullOrEmpty(normalTextureProperty) ? Vector2.one : source.GetTextureScale(normalTextureProperty);
+                    var normalOffset = string.IsNullOrEmpty(normalTextureProperty) ? Vector2.zero : source.GetTextureOffset(normalTextureProperty);
+                    var baseScale = string.IsNullOrEmpty(baseTextureProperty) ? Vector2.one : source.GetTextureScale(baseTextureProperty);
+                    var baseOffset = string.IsNullOrEmpty(baseTextureProperty) ? Vector2.zero : source.GetTextureOffset(baseTextureProperty);
+                    var alpha = baseColor.a;
+                    var alphaClip = HasAlphaClip(source);
+                    var cutoff = ResolveCutoff(source);
+                    var transparent = !alphaClip && (alpha < 0.995f || source.renderQueue >= (int)RenderQueue.Transparent || ContainsAscii(source.shader.name.ToLowerInvariant(), 97, 108, 112, 104, 97));
+                    source.shader = shader;
+                    source.mainTexture = baseTexture;
+                    source.color = baseColor;
+                    if (source.HasProperty(BuildAscii(95, 66, 97, 115, 101, 77, 97, 112)))
                     {
-                        var property = new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)77, (char)97, (char)112 });
-                        target.SetTexture(property, baseTexture);
-                        if (!string.IsNullOrEmpty(baseTextureProperty))
-                        {
-                            target.SetTextureScale(property, source.GetTextureScale(baseTextureProperty));
-                            target.SetTextureOffset(property, source.GetTextureOffset(baseTextureProperty));
-                        }
+                        var property = BuildAscii(95, 66, 97, 115, 101, 77, 97, 112);
+                        source.SetTexture(property, baseTexture);
+                        source.SetTextureScale(property, baseScale);
+                        source.SetTextureOffset(property, baseOffset);
                     }
-                    if (target.HasProperty(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)67, (char)111, (char)108, (char)111, (char)114 })))
-                        target.SetColor(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)67, (char)111, (char)108, (char)111, (char)114 }), baseColor);
-                    CopySpecialTexture(source, target, true);
-                    if (target.HasProperty(new string(new[] { (char)95, (char)67, (char)117, (char)108, (char)108 })))
-                        target.SetFloat(new string(new[] { (char)95, (char)67, (char)117, (char)108 }), (float)CullMode.Off);
-                    targetMaterials[i] = target;
-                    convertedMaterials.Add(target);
-                    materialBindings.Add(new MaterialBinding
+                    if (source.HasProperty(BuildAscii(95, 66, 97, 115, 101, 67, 111, 108, 111, 114)))
+                        source.SetColor(BuildAscii(95, 66, 97, 115, 101, 67, 111, 108, 111, 114), baseColor);
+                    if (normalTexture != null && source.HasProperty(BuildAscii(95, 66, 117, 109, 112, 77, 97, 112)))
                     {
-                        Source = source,
-                        Target = target,
-                        BaseTextureProperty = baseTextureProperty,
-                        NormalTextureProperty = FindTextureProperty(source, true),
-                        EmissionTextureProperty = FindEmissionTextureProperty(source)
-                    });
+                        var property = BuildAscii(95, 66, 117, 109, 112, 77, 97, 112);
+                        source.SetTexture(property, normalTexture);
+                        source.SetTextureScale(property, normalScale);
+                        source.SetTextureOffset(property, normalOffset);
+                    }
+                    SetFloat(source, (float)CullMode.Off, 95, 67, 117, 108, 108);
+                    SetFloat(source, transparent ? 1f : 0f, 95, 83, 117, 114, 102, 97, 99, 101);
+                    SetFloat(source, transparent ? 0f : 1f, 95, 90, 87, 114, 105, 116, 101);
+                    SetFloat(source, alphaClip ? 1f : 0f, 95, 65, 108, 112, 104, 97, 67, 108, 105, 112);
+                    SetFloat(source, cutoff, 95, 67, 117, 116, 111, 102, 102);
+                    SetFloat(source, transparent ? (float)BlendMode.SrcAlpha : (float)BlendMode.One, 95, 83, 114, 99, 66, 108, 101, 110, 100);
+                    SetFloat(source, transparent ? (float)BlendMode.OneMinusSrcAlpha : (float)BlendMode.Zero, 95, 68, 115, 116, 66, 108, 101, 110, 100);
+                    source.renderQueue = transparent ? (int)RenderQueue.Transparent : alphaClip ? (int)RenderQueue.AlphaTest : (int)RenderQueue.Geometry;
+                    convertedMaterials.Add(source);
                 }
-                renderer.sharedMaterials = targetMaterials;
             }
         }
 
         private static string FindTextureProperty(Material source, bool normal)
         {
-            string fallback = null;
+            string best = null;
+            var bestScore = int.MinValue;
             var shader = source.shader;
             for (var i = 0; i < shader.GetPropertyCount(); i++)
             {
@@ -243,15 +240,31 @@ namespace MDPro3
                     continue;
                 var lower = name.ToLowerInvariant();
                 var isNormal = ContainsAscii(lower, 110, 111, 114, 109, 97, 108) || ContainsAscii(lower, 98, 117, 109, 112);
-                if (normal == isNormal)
+                if (normal != isNormal)
+                    continue;
+                var score = Mathf.Clamp(texture.width, 0, 4096) + Mathf.Clamp(texture.height, 0, 4096);
+                if (normal)
+                    score += 12000;
+                else
                 {
-                    if (normal || ContainsAscii(lower, 98, 97, 115, 101) || ContainsAscii(lower, 97, 108, 98, 101, 100, 111) || ContainsAscii(lower, 100, 105, 102, 102, 117, 115, 101) || ContainsAscii(lower, 109, 97, 105, 110) || ContainsAscii(lower, 99, 111, 108, 111, 114))
-                        return name;
-                    if (fallback == null && !ContainsAscii(lower, 109, 97, 115, 107) && !ContainsAscii(lower, 109, 101, 116, 97, 108) && !ContainsAscii(lower, 114, 111, 117, 103, 104) && !ContainsAscii(lower, 101, 109, 105, 115, 115, 105, 111, 110))
-                        fallback = name;
+                    if (ContainsAscii(lower, 109, 97, 105, 110)) score += 30000;
+                    if (ContainsAscii(lower, 98, 97, 115, 101)) score += 26000;
+                    if (ContainsAscii(lower, 97, 108, 98, 101, 100, 111)) score += 26000;
+                    if (ContainsAscii(lower, 100, 105, 102, 102, 117, 115, 101)) score += 24000;
+                    if (ContainsAscii(lower, 99, 111, 108, 111, 114)) score += 18000;
+                    if (ContainsAscii(lower, 109, 97, 115, 107)) score -= 30000;
+                    if (ContainsAscii(lower, 114, 97, 109, 112)) score -= 30000;
+                    if (ContainsAscii(lower, 115, 104, 97, 100, 111, 119)) score -= 24000;
+                    if (ContainsAscii(lower, 109, 101, 116, 97, 108)) score -= 24000;
+                    if (ContainsAscii(lower, 101, 109, 105, 115, 115)) score -= 22000;
+                }
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = name;
                 }
             }
-            return fallback;
+            return best;
         }
 
         private static Color FindBaseColor(Material source)
@@ -277,20 +290,6 @@ namespace MDPro3
             return hasFallback ? fallback : source.color;
         }
 
-        private static string FindEmissionTextureProperty(Material source)
-        {
-            var shader = source.shader;
-            for (var i = 0; i < shader.GetPropertyCount(); i++)
-            {
-                if (shader.GetPropertyType(i) != ShaderPropertyType.Texture)
-                    continue;
-                var name = shader.GetPropertyName(i);
-                if (source.GetTexture(name) != null && ContainsAscii(name.ToLowerInvariant(), 101, 109, 105, 115, 115))
-                    return name;
-            }
-            return null;
-        }
-
         private static bool ContainsAscii(string value, params int[] characters)
         {
             var pattern = new char[characters.Length];
@@ -299,66 +298,32 @@ namespace MDPro3
             return value.Contains(new string(pattern));
         }
 
-        private static void CopySpecialTexture(Material source, Material target, bool normal)
+        private static bool HasAlphaClip(Material source)
         {
-            var sourceProperty = FindTextureProperty(source, normal);
-            if (string.IsNullOrEmpty(sourceProperty))
-                return;
-            var targetProperty = normal
-                ? new string(new[] { (char)95, (char)66, (char)117, (char)109, (char)112, (char)77, (char)97, (char)112 })
-                : new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)77, (char)97, (char)112 });
-            if (!target.HasProperty(targetProperty))
-                return;
-            target.SetTexture(targetProperty, source.GetTexture(sourceProperty));
-            target.SetTextureScale(targetProperty, source.GetTextureScale(sourceProperty));
-            target.SetTextureOffset(targetProperty, source.GetTextureOffset(sourceProperty));
-            if (normal)
-                target.EnableKeyword(new string(new[] { (char)95, (char)78, (char)79, (char)82, (char)77, (char)65, (char)76, (char)77, (char)65, (char)80 }));
-        }
-
-        private void SyncMaterialBindings()
-        {
-            foreach (var binding in materialBindings)
+            var shader = source.shader;
+            for (var i = 0; i < shader.GetPropertyCount(); i++)
             {
-                if (binding.Source == null || binding.Target == null)
-                    continue;
-                var color = FindBaseColor(binding.Source);
-                binding.Target.color = color;
-                SetColor(binding.Target, 95, 66, 97, 115, 101, 67, 111, 108, 111, 114, color);
-                SyncTexture(binding.Source, binding.Target, binding.BaseTextureProperty, 95, 66, 97, 115, 101, 77, 97, 112);
-                SyncTexture(binding.Source, binding.Target, binding.NormalTextureProperty, 95, 66, 117, 109, 112, 77, 97, 112);
-                SyncTexture(binding.Source, binding.Target, binding.EmissionTextureProperty, 95, 69, 109, 105, 115, 115, 105, 111, 110, 77, 97, 112);
-                ConfigureSurface(binding.Source, binding.Target, color.a);
+                var lower = shader.GetPropertyName(i).ToLowerInvariant();
+                if (ContainsAscii(lower, 99, 117, 116, 111, 102, 102) || ContainsAscii(lower, 99, 108, 105, 112))
+                    return true;
             }
+            return source.renderQueue >= (int)RenderQueue.AlphaTest && source.renderQueue < (int)RenderQueue.Transparent;
         }
 
-        private static void SyncTexture(Material source, Material target, string sourceProperty, params int[] targetCharacters)
+        private static float ResolveCutoff(Material source)
         {
-            if (string.IsNullOrEmpty(sourceProperty))
-                return;
-            var targetProperty = BuildAscii(targetCharacters);
-            if (!target.HasProperty(targetProperty))
-                return;
-            target.SetTexture(targetProperty, source.GetTexture(sourceProperty));
-            target.SetTextureScale(targetProperty, source.GetTextureScale(sourceProperty));
-            target.SetTextureOffset(targetProperty, source.GetTextureOffset(sourceProperty));
-        }
-
-        private static void SetColor(Material target, int c0, int c1, int c2, int c3, int c4, int c5, int c6, int c7, int c8, int c9, Color value)
-        {
-            var property = BuildAscii(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9);
-            if (target.HasProperty(property))
-                target.SetColor(property, value);
-        }
-
-        private static void ConfigureSurface(Material source, Material target, float alpha)
-        {
-            var transparent = alpha < 0.995f || source.renderQueue >= (int)RenderQueue.Transparent;
-            SetFloat(target, transparent ? 1f : 0f, 95, 83, 117, 114, 102, 97, 99, 101);
-            SetFloat(target, transparent ? 0f : 1f, 95, 90, 87, 114, 105, 116, 101);
-            SetFloat(target, transparent ? (float)BlendMode.SrcAlpha : (float)BlendMode.One, 95, 83, 114, 99, 66, 108, 101, 110, 100);
-            SetFloat(target, transparent ? (float)BlendMode.OneMinusSrcAlpha : (float)BlendMode.Zero, 95, 68, 115, 116, 66, 108, 101, 110, 100);
-            target.renderQueue = transparent ? (int)RenderQueue.Transparent : (int)RenderQueue.Geometry;
+            var shader = source.shader;
+            for (var i = 0; i < shader.GetPropertyCount(); i++)
+            {
+                var type = shader.GetPropertyType(i);
+                if (type != ShaderPropertyType.Float && type != ShaderPropertyType.Range)
+                    continue;
+                var name = shader.GetPropertyName(i);
+                var lower = name.ToLowerInvariant();
+                if (ContainsAscii(lower, 99, 117, 116, 111, 102, 102) || ContainsAscii(lower, 99, 108, 105, 112))
+                    return Mathf.Clamp01(source.GetFloat(name));
+            }
+            return 0.35f;
         }
 
         private static void SetFloat(Material target, float value, params int[] characters)
@@ -384,14 +349,10 @@ namespace MDPro3
             transform.localPosition = lockedLocalPosition;
             transform.localRotation = lockedLocalRotation;
             transform.localScale = lockedLocalScale;
-            SyncMaterialBindings();
         }
 
         private void OnDestroy()
         {
-            foreach (var material in convertedMaterials)
-                if (material != null)
-                    Destroy(material);
             convertedMaterials.Clear();
         }
     }

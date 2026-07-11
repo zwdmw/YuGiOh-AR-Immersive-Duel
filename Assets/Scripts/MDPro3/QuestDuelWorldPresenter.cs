@@ -2010,7 +2010,9 @@ namespace MDPro3
                 return;
 
             var sourceMate = core.GetQuestMate(controller);
-            var code = sourceMate == null ? ResolveQuestDuelMateCode(core, controller) : sourceMate.code;
+            var code = sourceMate == null || sourceMate.code == Items.noneCode
+                ? ResolveQuestDuelMateCode(core, controller)
+                : sourceMate.code;
             if (code == Items.noneCode)
                 return;
             var currentMate = controller == 0 ? questNearMate : questFarMate;
@@ -2105,7 +2107,11 @@ namespace MDPro3
 
         private static void NormalizeQuestMateScale(Transform mate, float targetHeight)
         {
-            var renderers = mate.GetComponentsInChildren<Renderer>(true);
+            var renderers = System.Array.ConvertAll(
+                mate.GetComponentsInChildren<SkinnedMeshRenderer>(true),
+                renderer => (Renderer)renderer);
+            if (renderers.Length == 0)
+                renderers = mate.GetComponentsInChildren<Renderer>(true);
             var bounds = new Bounds();
             var hasBounds = TryGetQuestMateBounds(renderers, ref bounds);
             if (!hasBounds || bounds.size.y < 0.01f)
