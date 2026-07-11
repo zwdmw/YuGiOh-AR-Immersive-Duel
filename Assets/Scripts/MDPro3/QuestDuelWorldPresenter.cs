@@ -3089,24 +3089,26 @@ namespace MDPro3
             if (evt == null || evt.Card == null)
                 return;
 
-            var durationScale = profile == null ? 1f : profile.DurationScale;
-            var geometryScale = profile == null ? 1f : profile.GeometryScale;
+            var durationScale = (profile == null ? 1f : profile.DurationScale) * 1.85f;
+            var geometryScale = (profile == null ? 1f : profile.GeometryScale) * 1.35f;
             var secondary = profile == null ? color : profile.ResolveSecondaryColor(color);
-            PlaySummonMaterialConvergence(ResolveCardWorldPoint(evt.Card), color, secondary, evt.Weight, geometryScale, 0.70f * durationScale);
+            var effectPoint = ResolveCardWorldPoint(evt.Card) + Vector3.up * (1.65f * geometryScale);
+            PlaySummonMaterialConvergence(effectPoint, color, secondary, evt.Weight, geometryScale, 0.86f * durationScale);
             PlaySummonSignature(evt, color, profile);
             SendPresentationHaptic(DuelPresentationWeight.Light, evt.Controller, 0.55f);
 
-            SchedulePresentation(0.22f * durationScale, () =>
+            SchedulePresentation(0.32f * durationScale, () =>
             {
                 PlayCardPulse(evt.Card, color, evt.Weight, pulseSize);
-                PlaySummonCoreFlare(ResolveCardWorldPoint(evt.Card), secondary, evt.Weight, 0.34f * durationScale, geometryScale);
+                PlaySummonCoreFlare(ResolveCardWorldPoint(evt.Card) + Vector3.up * (1.25f * geometryScale), secondary, evt.Weight, 0.44f * durationScale, geometryScale);
             });
-            SchedulePresentation(0.48f * durationScale, () =>
+            SchedulePresentation(0.76f * durationScale, () =>
             {
                 PlaySummonPortraitRise(evt.Card, evt.Weight);
                 PlayFloatingText(ResolveCardWorldPoint(evt.Card), GetSummonPresentationName(evt.SummonKind), color, evt.Weight);
                 SendPresentationHaptic(evt.Weight, evt.Controller, profile == null ? 1f : profile.HapticScale);
             });
+
         }
 
         private void PlaySummonMaterialConvergence(Vector3 center, Color primary, Color secondary, DuelPresentationWeight weight, float geometryScale, float duration)
