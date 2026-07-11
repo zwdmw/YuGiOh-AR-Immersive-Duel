@@ -2800,6 +2800,27 @@ namespace MDPro3
                 farPath = BuildQuestPairedFieldPath(nearPath, "_near", "_far", farPath);
         }
 
+        public static bool TryMapMdproFieldTransform(Transform source, out Vector3 position, out Quaternion rotation)
+        {
+            position = Vector3.zero;
+            rotation = Quaternion.identity;
+            if (activeInstance == null || source == null
+                || activeInstance.questDuelFieldSurface == null
+                || activeInstance.questDuelFieldModelLayer == null)
+                return false;
+
+            var surface = activeInstance.questDuelFieldSurface.transform;
+            var modelLayer = activeInstance.questDuelFieldModelLayer.transform;
+            var localPosition = surface.InverseTransformPoint(source.position);
+            var localForward = surface.InverseTransformDirection(source.forward);
+            var localUp = surface.InverseTransformDirection(source.up);
+            position = modelLayer.TransformPoint(localPosition);
+            rotation = Quaternion.LookRotation(
+                modelLayer.TransformDirection(localForward),
+                modelLayer.TransformDirection(localUp));
+            return true;
+        }
+
         private void CreateQuestDuelHorizonFloor()
         {
             questDuelHorizonFloor = new GameObject("QuestDuelHorizonFloor");

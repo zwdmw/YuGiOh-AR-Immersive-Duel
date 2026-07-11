@@ -609,9 +609,6 @@ namespace MDPro3
         private const float SelectionTargetCardBob = 0.34f;
         private const float QuestBoardScaleX = 1.38f;
         private const float QuestBoardScaleZ = 1.34f;
-        private const float QuestMateSideOffset = 34f;
-        private const float QuestMateNearZ = -31f;
-        private const float QuestMateFarZ = 31f;
         private const float QuestMateNearHeight = 9.5f;
         private const float QuestMateFarHeight = 11.5f;
         private const string QuestMateNearAnchor = nameof(QuestMateNearAnchor);
@@ -1926,16 +1923,29 @@ namespace MDPro3
             nearMateAnchor = EnsureMateAnchor(
                 nearMateAnchor,
                 nameof(QuestMateNearAnchor),
-                new Vector3(-QuestMateSideOffset, 0f, QuestMateNearZ),
-                Quaternion.Euler(0f, 18f, 0f));
+                Vector3.zero,
+                Quaternion.identity);
             farMateAnchor = EnsureMateAnchor(
                 farMateAnchor,
                 nameof(QuestMateFarAnchor),
-                new Vector3(QuestMateSideOffset, 0f, QuestMateFarZ),
-                Quaternion.Euler(0f, 198f, 0f));
+                Vector3.zero,
+                Quaternion.identity);
+
+            UpdateQuestMateAnchorFromField(core, 0, nearMateAnchor);
+            UpdateQuestMateAnchorFromField(core, 1, farMateAnchor);
 
             AttachQuestMate(core, 0, nearMateAnchor, QuestMateNearHeight);
             AttachQuestMate(core, 1, farMateAnchor, QuestMateFarHeight);
+        }
+
+        private static void UpdateQuestMateAnchorFromField(OcgCore core, int controller, Transform anchor)
+        {
+            if (core == null || anchor == null)
+                return;
+            var source = core.GetQuestMateSourceAnchor(controller);
+            if (!QuestXrBootstrap.TryMapMdproFieldTransform(source, out var position, out var rotation))
+                return;
+            anchor.SetPositionAndRotation(position, rotation);
         }
 
         private Transform EnsureMateAnchor(Transform anchor, string name, Vector3 localPosition, Quaternion localRotation)

@@ -70,10 +70,17 @@ namespace MDPro3
         GameObject stand1;
         Mate mate0;
         Mate mate1;
+        Transform questMateSourceAnchor0;
+        Transform questMateSourceAnchor1;
 
         public Mate GetQuestMate(int controller)
         {
             return controller == 0 ? mate0 : mate1;
+        }
+
+        public Transform GetQuestMateSourceAnchor(int controller)
+        {
+            return controller == 0 ? questMateSourceAnchor0 : questMateSourceAnchor1;
         }
 
         public void AttachQuestMate(int controller, Transform anchor)
@@ -898,6 +905,8 @@ namespace MDPro3
             #endregion
 
             #region ³èÎï
+            questMateSourceAnchor0 = pos_Avatar_near;
+            questMateSourceAnchor1 = pos_Avatar_far;
             var mateConfig = Config.Get(condition.ToString() + "Mate0", Program.items.mates[0].id.ToString());
             if(mateConfig != Items.noneCode.ToString() || deck != null)
             {
