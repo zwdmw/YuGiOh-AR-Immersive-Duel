@@ -199,12 +199,24 @@ namespace MDPro3
                     }
                     var target = new Material(shader);
                     target.name = source.name + nameof(QuestMate3DProxy);
-                    target.mainTexture = source.mainTexture;
-                    target.color = source.color;
+                    var baseTextureProperty = FindTextureProperty(source, false);
+                    var baseTexture = string.IsNullOrEmpty(baseTextureProperty) ? source.mainTexture : source.GetTexture(baseTextureProperty);
+                    var baseColor = FindBaseColor(source);
+                    target.mainTexture = baseTexture;
+                    target.color = baseColor;
                     if (target.HasProperty(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)77, (char)97, (char)112 })))
-                        target.SetTexture(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)77, (char)97, (char)112 }), source.mainTexture);
+                    {
+                        var property = new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)77, (char)97, (char)112 });
+                        target.SetTexture(property, baseTexture);
+                        if (!string.IsNullOrEmpty(baseTextureProperty))
+                        {
+                            target.SetTextureScale(property, source.GetTextureScale(baseTextureProperty));
+                            target.SetTextureOffset(property, source.GetTextureOffset(baseTextureProperty));
+                        }
+                    }
                     if (target.HasProperty(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)67, (char)111, (char)108, (char)111, (char)114 })))
-                        target.SetColor(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)67, (char)111, (char)108, (char)111, (char)114 }), source.color);
+                        target.SetColor(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)67, (char)111, (char)108, (char)111, (char)114 }), baseColor);
+                    CopySpecialTexture(source, target, true);
                     if (target.HasProperty(new string(new[] { (char)95, (char)67, (char)117, (char)108, (char)108 })))
                         target.SetFloat(new string(new[] { (char)95, (char)67, (char)117, (char)108 }), (float)CullMode.Off);
                     targetMaterials[i] = target;
@@ -212,6 +224,79 @@ namespace MDPro3
                 }
                 renderer.sharedMaterials = targetMaterials;
             }
+        }
+
+        private static string FindTextureProperty(Material source, bool normal)
+        {
+            string fallback = null;
+            var shader = source.shader;
+            for (var i = 0; i < shader.GetPropertyCount(); i++)
+            {
+                if (shader.GetPropertyType(i) != ShaderPropertyType.Texture)
+                    continue;
+                var name = shader.GetPropertyName(i);
+                var texture = source.GetTexture(name);
+                if (texture == null)
+                    continue;
+                var lower = name.ToLowerInvariant();
+                var isNormal = ContainsAscii(lower, 110, 111, 114, 109, 97, 108) || ContainsAscii(lower, 98, 117, 109, 112);
+                if (normal == isNormal)
+                {
+                    if (normal || ContainsAscii(lower, 98, 97, 115, 101) || ContainsAscii(lower, 97, 108, 98, 101, 100, 111) || ContainsAscii(lower, 100, 105, 102, 102, 117, 115, 101) || ContainsAscii(lower, 109, 97, 105, 110) || ContainsAscii(lower, 99, 111, 108, 111, 114))
+                        return name;
+                    if (fallback == null && !ContainsAscii(lower, 109, 97, 115, 107) && !ContainsAscii(lower, 109, 101, 116, 97, 108) && !ContainsAscii(lower, 114, 111, 117, 103, 104) && !ContainsAscii(lower, 101, 109, 105, 115, 115, 105, 111, 110))
+                        fallback = name;
+                }
+            }
+            return fallback;
+        }
+
+        private static Color FindBaseColor(Material source)
+        {
+            var shader = source.shader;
+            Color fallback = Color.white;
+            var hasFallback = false;
+            for (var i = 0; i < shader.GetPropertyCount(); i++)
+            {
+                if (shader.GetPropertyType(i) != ShaderPropertyType.Color)
+                    continue;
+                var name = shader.GetPropertyName(i);
+                var color = source.GetColor(name);
+                var lower = name.ToLowerInvariant();
+                if (ContainsAscii(lower, 98, 97, 115, 101) || lower == new string(new[] { (char)95, (char)99, (char)111, (char)108, (char)111, (char)114 }) || ContainsAscii(lower, 116, 105, 110, 116))
+                    return color;
+                if (!hasFallback)
+                {
+                    fallback = color;
+                    hasFallback = true;
+                }
+            }
+            return hasFallback ? fallback : source.color;
+        }
+
+        private static bool ContainsAscii(string value, params int[] characters)
+        {
+            var pattern = new char[characters.Length];
+            for (var i = 0; i < characters.Length; i++)
+                pattern[i] = (char)characters[i];
+            return value.Contains(new string(pattern));
+        }
+
+        private static void CopySpecialTexture(Material source, Material target, bool normal)
+        {
+            var sourceProperty = FindTextureProperty(source, normal);
+            if (string.IsNullOrEmpty(sourceProperty))
+                return;
+            var targetProperty = normal
+                ? new string(new[] { (char)95, (char)66, (char)117, (char)109, (char)112, (char)77, (char)97, (char)112 })
+                : new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)77, (char)97, (char)112 });
+            if (!target.HasProperty(targetProperty))
+                return;
+            target.SetTexture(targetProperty, source.GetTexture(sourceProperty));
+            target.SetTextureScale(targetProperty, source.GetTextureScale(sourceProperty));
+            target.SetTextureOffset(targetProperty, source.GetTextureOffset(sourceProperty));
+            if (normal)
+                target.EnableKeyword(new string(new[] { (char)95, (char)78, (char)79, (char)82, (char)77, (char)65, (char)76, (char)77, (char)65, (char)80 }));
         }
 
         private void CacheVisualRootPoses()
