@@ -1035,6 +1035,15 @@ namespace MDPro3
 #endif
         }
 
+        public static Transform GetQuestDuelFieldAttachmentRoot()
+        {
+            if (activeInstance == null)
+                return null;
+            return activeInstance.questDuelFieldRoot != null
+                ? activeInstance.questDuelFieldRoot
+                : activeInstance.duelWorldAnchor;
+        }
+
         private void AuditQuestVisibleCharacterRenderers(bool duelServantActive)
         {
             if (!duelServantActive || !QuestRuntimeDebugSettings.VerboseDiagnostics)

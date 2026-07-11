@@ -611,8 +611,8 @@ namespace MDPro3
         private const float QuestBoardScaleZ = 1.34f;
         private const float QuestMateNearHeight = 9.5f;
         private const float QuestMateFarHeight = 11.5f;
-        private static readonly Vector3 QuestMateNearLocalPosition = new Vector3(32f, 0f, 25f);
-        private static readonly Vector3 QuestMateFarLocalPosition = new Vector3(-32f, 0f, -25f);
+        private static readonly Vector3 QuestMateNearLocalPosition = new Vector3(21f, 0f, 14f);
+        private static readonly Vector3 QuestMateFarLocalPosition = new Vector3(-21f, 0f, -14f);
         private static readonly Vector3 QuestMateLookTarget = new Vector3(0f, 4f, 0f);
         private const string QuestMateNearAnchor = nameof(QuestMateNearAnchor);
         private const string QuestMateFarAnchor = nameof(QuestMateFarAnchor);
@@ -1978,12 +1978,22 @@ namespace MDPro3
 
         private Transform EnsureMateAnchor(Transform anchor, string name, Vector3 localPosition, Quaternion localRotation)
         {
+            var attachmentRoot = QuestXrBootstrap.GetQuestDuelFieldAttachmentRoot();
+            if (attachmentRoot == null)
+                attachmentRoot = proxyRoot;
             if (anchor == null)
             {
                 var anchorObject = new GameObject(name);
                 SetQuestOverlayLayer(anchorObject);
                 anchor = anchorObject.transform;
-                anchor.SetParent(proxyRoot, false);
+                anchor.SetParent(attachmentRoot, false);
+                anchor.localPosition = localPosition;
+                anchor.localRotation = localRotation;
+                anchor.localScale = Vector3.one;
+            }
+            else if (anchor.parent != attachmentRoot)
+            {
+                anchor.SetParent(attachmentRoot, false);
                 anchor.localPosition = localPosition;
                 anchor.localRotation = localRotation;
                 anchor.localScale = Vector3.one;
