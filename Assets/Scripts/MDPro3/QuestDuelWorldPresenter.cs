@@ -612,6 +612,8 @@ namespace MDPro3
         private const float QuestMateSideOffset = 34f;
         private const float QuestMateNearZ = -31f;
         private const float QuestMateFarZ = 31f;
+        private const float QuestMateNearHeight = 9.5f;
+        private const float QuestMateFarHeight = 11.5f;
         private const string QuestMateNearAnchor = nameof(QuestMateNearAnchor);
         private const string QuestMateFarAnchor = nameof(QuestMateFarAnchor);
         private const float ProxyDiagnosticsInterval = 3f;
@@ -672,6 +674,7 @@ namespace MDPro3
         private static Mesh sharedQuadMesh;
         private readonly Dictionary<GameCard, QuestCardProxy> cardProxies = new Dictionary<GameCard, QuestCardProxy>();
         private readonly Dictionary<GameCard, Tween> cardMoveTweens = new Dictionary<GameCard, Tween>();
+        private readonly HashSet<Mate> normalizedQuestMates = new HashSet<Mate>();
         private readonly Dictionary<string, QuestPileProxy> pileProxies = new Dictionary<string, QuestPileProxy>();
         private readonly List<PresentationTransient> presentationTransients = new List<PresentationTransient>();
         private readonly List<Tween> pendingPresentationTweens = new List<Tween>();
@@ -1931,8 +1934,8 @@ namespace MDPro3
                 new Vector3(QuestMateSideOffset, 0f, QuestMateFarZ),
                 Quaternion.Euler(0f, 198f, 0f));
 
-            AttachQuestMate(core, 0, nearMateAnchor);
-            AttachQuestMate(core, 1, farMateAnchor);
+            AttachQuestMate(core, 0, nearMateAnchor, QuestMateNearHeight);
+            AttachQuestMate(core, 1, farMateAnchor, QuestMateFarHeight);
         }
 
         private Transform EnsureMateAnchor(Transform anchor, string name, Vector3 localPosition, Quaternion localRotation)
@@ -1951,7 +1954,7 @@ namespace MDPro3
             return anchor;
         }
 
-        private static void AttachQuestMate(OcgCore core, int controller, Transform anchor)
+        private void AttachQuestMate(OcgCore core, int controller, Transform anchor, float targetHeight)
         {
             var mate = core.GetQuestMate(controller);
             if (mate == null || anchor == null)
@@ -1966,6 +1969,40 @@ namespace MDPro3
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             foreach (var director in mate.GetComponentsInChildren<PlayableDirector>(true))
                 director.enabled = true;
+
+            if (normalizedQuestMates.Add(mate))
+                NormalizeQuestMateScale(mate, targetHeight);
+        }
+
+        private static void NormalizeQuestMateScale(Mate mate, float targetHeight)
+        {
+            var renderers = mate.GetComponentsInChildren<Renderer>(true);
+            var bounds = new Bounds();
+            var hasBounds = TryGetQuestMateBounds(renderers, ref bounds);
+            if (!hasBounds || bounds.size.y < 0.01f)
+                return;
+
+            mate.transform.localScale *= Mathf.Clamp(targetHeight / bounds.size.y, 0.12f, 8f);
+            if (TryGetQuestMateBounds(renderers, ref bounds))
+                mate.transform.position += Vector3.up * (mate.transform.position.y - bounds.min.y);
+        }
+
+        private static bool TryGetQuestMateBounds(Renderer[] renderers, ref Bounds bounds)
+        {
+            var hasBounds = false;
+            foreach (var renderer in renderers)
+            {
+                if (renderer == null)
+                    continue;
+                if (!hasBounds)
+                {
+                    bounds = renderer.bounds;
+                    hasBounds = true;
+                }
+                else
+                    bounds.Encapsulate(renderer.bounds);
+            }
+            return hasBounds;
         }
 
         private void SchedulePresentation(float delay, Action action)
