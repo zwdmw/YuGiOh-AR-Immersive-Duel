@@ -40,6 +40,19 @@ namespace MDPro3
 
         public void LockPose() { lockedLocalPosition = transform.localPosition; lockedLocalRotation = transform.localRotation; }
 
+        public int PrepareForDisplay()
+        {
+            var visibleRenderers = 0;
+            foreach (var renderer in GetComponentsInChildren<Renderer>(true))
+            {
+                renderer.enabled = true;
+                renderer.forceRenderingOff = false;
+                if (renderer.gameObject.activeInHierarchy || renderer.gameObject.activeSelf)
+                    visibleRenderers += 1;
+            }
+            return visibleRenderers;
+        }
+
         public void Play(Mate.MateAction action)
         {
             switch (action)

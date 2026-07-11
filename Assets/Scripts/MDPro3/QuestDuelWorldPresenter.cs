@@ -2036,6 +2036,7 @@ namespace MDPro3
                 var proxy = mate.gameObject.AddComponent<QuestMate3DProxy>();
                 proxy.Initialize(mate);
                 yield return null;
+                proxy.PrepareForDisplay();
                 NormalizeQuestMateScale(proxy.transform, targetHeight);
                 proxy.LockPose();
                 if (controller == 0)
@@ -2049,6 +2050,7 @@ namespace MDPro3
                     questFarMateCode = code;
                 }
                 proxy.gameObject.SetActive(true);
+                proxy.PrepareForDisplay();
                 proxy.Play(Mate.MateAction.Entry);
             }
 
