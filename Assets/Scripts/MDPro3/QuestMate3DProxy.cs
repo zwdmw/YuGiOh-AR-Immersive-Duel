@@ -4,10 +4,19 @@ using UnityEngine.Playables;
 
 namespace MDPro3
 {
+    [DefaultExecutionOrder(32000)]
     public sealed class QuestMate3DProxy : MonoBehaviour
     {
+        private struct LockedTransformPose
+        {
+            public Transform Transform;
+            public Vector3 LocalPosition;
+            public Quaternion LocalRotation;
+        }
+
         private Mate mate;
         private Transform animationRoot;
+        private LockedTransformPose[] lockedVisualRoots;
         private Vector3 lockedLocalPosition;
         private Quaternion lockedLocalRotation;
         private Vector3 lockedLocalScale;
@@ -31,6 +40,7 @@ namespace MDPro3
                 animator.applyRootMotion = false;
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             }
+            CacheVisualRootPoses();
             LockPose();
         }
 
@@ -153,6 +163,53 @@ namespace MDPro3
             foreach (var constraint in GetComponentsInChildren<RotationConstraint>(true)) constraint.constraintActive = false;
             foreach (var constraint in GetComponentsInChildren<AimConstraint>(true)) constraint.constraintActive = false;
             foreach (var constraint in GetComponentsInChildren<LookAtConstraint>(true)) constraint.constraintActive = false;
+            foreach (var behaviour in GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (behaviour == null || behaviour == this || behaviour == mate)
+                    continue;
+                var typeName = behaviour.GetType().Name;
+                if (typeName.IndexOf(new string(new[] { (char)66, (char)105, (char)108, (char)108, (char)98, (char)111, (char)97, (char)114, (char)100 }), System.StringComparison.OrdinalIgnoreCase) >= 0
+                    || typeName.IndexOf(new string(new[] { (char)76, (char)111, (char)111, (char)107, (char)65, (char)116, (char)67, (char)97, (char)109, (char)101, (char)114, (char)97 }), System.StringComparison.OrdinalIgnoreCase) >= 0
+                    || typeName.IndexOf(new string(new[] { (char)70, (char)111, (char)108, (char)108, (char)111, (char)119, (char)67, (char)97, (char)109, (char)101, (char)114, (char)97 }), System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    behaviour.enabled = false;
+            }
+        }
+
+        private void CacheVisualRootPoses()
+        {
+            var roots = new System.Collections.Generic.List<Transform>();
+            if (mate != null)
+                roots.Add(mate.transform);
+            foreach (var animator in GetComponentsInChildren<Animator>(true))
+            {
+                if (animator == null || roots.Contains(animator.transform))
+                    continue;
+                roots.Add(animator.transform);
+            }
+
+            lockedVisualRoots = new LockedTransformPose[roots.Count];
+            for (var i = 0; i < roots.Count; i++)
+            {
+                lockedVisualRoots[i] = new LockedTransformPose
+                {
+                    Transform = roots[i],
+                    LocalPosition = roots[i].localPosition,
+                    LocalRotation = roots[i].localRotation
+                };
+            }
+        }
+
+        private void RestoreVisualRootPoses()
+        {
+            if (lockedVisualRoots == null)
+                return;
+            foreach (var pose in lockedVisualRoots)
+            {
+                if (pose.Transform == null)
+                    continue;
+                pose.Transform.localPosition = pose.LocalPosition;
+                pose.Transform.localRotation = pose.LocalRotation;
+            }
         }
 
         private void LateUpdate()
@@ -161,6 +218,7 @@ namespace MDPro3
             transform.localPosition = lockedLocalPosition;
             transform.localRotation = lockedLocalRotation;
             transform.localScale = lockedLocalScale;
+            RestoreVisualRootPoses();
         }
     }
 }
