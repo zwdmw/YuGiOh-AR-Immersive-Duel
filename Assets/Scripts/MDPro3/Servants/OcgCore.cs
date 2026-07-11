@@ -70,6 +70,29 @@ namespace MDPro3
         GameObject stand1;
         Mate mate0;
         Mate mate1;
+
+        public Mate GetQuestMate(int controller)
+        {
+            return controller == 0 ? mate0 : mate1;
+        }
+
+        public void AttachQuestMate(int controller, Transform anchor)
+        {
+            var mate = GetQuestMate(controller);
+            if (mate == null || anchor == null)
+                return;
+
+            mate.parent = anchor;
+            if (mate.transform.parent != anchor)
+                mate.transform.SetParent(anchor, false);
+        }
+
+        public void PlayQuestMateAction(int controller, Mate.MateAction action)
+        {
+            var mate = GetQuestMate(controller);
+            if (mate != null && mate.gameObject.activeInHierarchy)
+                mate.Play(action);
+        }
         public ElementObjectManager myDeck;
         public ElementObjectManager myExtra;
         public ElementObjectManager opDeck;

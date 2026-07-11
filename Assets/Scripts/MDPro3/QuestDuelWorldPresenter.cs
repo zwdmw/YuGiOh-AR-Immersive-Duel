@@ -7,6 +7,7 @@ using MDPro3.YGOSharp;
 using MDPro3.YGOSharp.OCGWrapper.Enums;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Playables;
 using UnityEngine.Rendering;
 using UnityEngine.XR;
 
@@ -608,6 +609,11 @@ namespace MDPro3
         private const float SelectionTargetCardBob = 0.34f;
         private const float QuestBoardScaleX = 1.38f;
         private const float QuestBoardScaleZ = 1.34f;
+        private const float QuestMateSideOffset = 34f;
+        private const float QuestMateNearZ = -31f;
+        private const float QuestMateFarZ = 31f;
+        private const string QuestMateNearAnchor = nameof(QuestMateNearAnchor);
+        private const string QuestMateFarAnchor = nameof(QuestMateFarAnchor);
         private const float ProxyDiagnosticsInterval = 3f;
         private const float LegacySuppressionRescanInterval = 0.5f;
         private static bool QuestVerboseProxyDiagnostics => QuestRuntimeDebugSettings.VerboseDiagnostics;
@@ -647,6 +653,8 @@ namespace MDPro3
         private Transform worldAnchor;
         private QuestDuelVisualProfile visualProfile;
         private Transform proxyRoot;
+        private Transform nearMateAnchor;
+        private Transform farMateAnchor;
         private Transform pileRoot;
         private Transform presentationRoot;
         private Material cardBackMaterial;
@@ -748,8 +756,9 @@ namespace MDPro3
             if (proxyRoot == null)
                 return;
 
-            SuppressLegacyDuelContainer(legacyDuelContainer);
             var core = Program.instance == null ? null : Program.instance.ocgcore;
+            SyncQuestMates(core);
+            SuppressLegacyDuelContainer(legacyDuelContainer);
             if (core == null || core.cards == null)
             {
                 HideAllProxies();
@@ -1838,6 +1847,7 @@ namespace MDPro3
                     PlayFloatingText(ResolveCardWorldPoint(evt.Card), GetSummonPresentationName(evt.SummonKind), summonColor, evt.Weight);
                     SendPresentationHaptic(evt.Weight, evt.Controller, summonProfile.HapticScale);
                     LogSummonPresentationProfile(evt, summonProfile);
+                    PlayQuestMateAction(evt.Controller, Mate.MateAction.Random);
                     break;
                 case DuelPresentationKind.CardActivated:
                     PlayCardPulse(evt.Card, new Color(0.45f, 0.92f, 1f, 0.82f), evt.Weight, 1.32f);
@@ -1863,6 +1873,7 @@ namespace MDPro3
                     SendPresentationHaptic(evt.Weight, evt.Controller);
                     break;
                 case DuelPresentationKind.AttackDeclared:
+                    PlayQuestMateAction(evt.Controller, Mate.MateAction.Attack);
                     PlayAttackCharge(evt);
                     PlayAttackTargetWarning(evt);
                     SchedulePresentation(evt.Final ? 0.24f : 0.20f, () =>
@@ -1892,8 +1903,69 @@ namespace MDPro3
                     break;
                 case DuelPresentationKind.PhaseChanged:
                     PlayPhaseText(evt.Controller, evt.Phase);
+                    if (evt.Phase == DuelPhase.Battle)
+                        PlayQuestMateAction(evt.Controller, Mate.MateAction.BattlePhase);
                     break;
             }
+        }
+
+        private static void PlayQuestMateAction(int controller, Mate.MateAction action)
+        {
+            var core = Program.instance == null ? null : Program.instance.ocgcore;
+            core?.PlayQuestMateAction(controller, action);
+        }
+
+        private void SyncQuestMates(OcgCore core)
+        {
+            if (core == null || proxyRoot == null)
+                return;
+
+            nearMateAnchor = EnsureMateAnchor(
+                nearMateAnchor,
+                nameof(QuestMateNearAnchor),
+                new Vector3(-QuestMateSideOffset, 0f, QuestMateNearZ),
+                Quaternion.Euler(0f, 18f, 0f));
+            farMateAnchor = EnsureMateAnchor(
+                farMateAnchor,
+                nameof(QuestMateFarAnchor),
+                new Vector3(QuestMateSideOffset, 0f, QuestMateFarZ),
+                Quaternion.Euler(0f, 198f, 0f));
+
+            AttachQuestMate(core, 0, nearMateAnchor);
+            AttachQuestMate(core, 1, farMateAnchor);
+        }
+
+        private Transform EnsureMateAnchor(Transform anchor, string name, Vector3 localPosition, Quaternion localRotation)
+        {
+            if (anchor == null)
+            {
+                var anchorObject = new GameObject(name);
+                SetQuestOverlayLayer(anchorObject);
+                anchor = anchorObject.transform;
+                anchor.SetParent(proxyRoot, false);
+            }
+
+            anchor.localPosition = localPosition;
+            anchor.localRotation = localRotation;
+            anchor.localScale = Vector3.one;
+            return anchor;
+        }
+
+        private static void AttachQuestMate(OcgCore core, int controller, Transform anchor)
+        {
+            var mate = core.GetQuestMate(controller);
+            if (mate == null || anchor == null)
+                return;
+
+            core.AttachQuestMate(controller, anchor);
+            SetQuestOverlayLayer(mate.gameObject);
+
+            foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
+                renderer.forceRenderingOff = false;
+            foreach (var animator in mate.GetComponentsInChildren<Animator>(true))
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            foreach (var director in mate.GetComponentsInChildren<PlayableDirector>(true))
+                director.enabled = true;
         }
 
         private void SchedulePresentation(float delay, Action action)
@@ -4785,7 +4857,9 @@ namespace MDPro3
 
                 foreach (var renderer in legacyDuelContainer.GetComponentsInChildren<Renderer>(true))
                 {
-                    if (renderer == null || renderer.GetComponentInParent<QuestCardProxyHit>() != null)
+                    if (renderer == null
+                        || renderer.GetComponentInParent<QuestCardProxyHit>() != null
+                        || renderer.GetComponentInParent<Mate>() != null)
                         continue;
 
                     cachedLegacyRenderers.Add(renderer);
@@ -4798,7 +4872,9 @@ namespace MDPro3
 
                 foreach (var collider in legacyDuelContainer.GetComponentsInChildren<Collider>(true))
                 {
-                    if (collider == null || collider.GetComponentInParent<QuestCardProxyHit>() != null)
+                    if (collider == null
+                        || collider.GetComponentInParent<QuestCardProxyHit>() != null
+                        || collider.GetComponentInParent<Mate>() != null)
                         continue;
 
                     cachedLegacyColliders.Add(collider);
