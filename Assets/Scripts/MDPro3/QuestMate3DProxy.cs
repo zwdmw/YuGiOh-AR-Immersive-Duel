@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
+using UnityEngine.Rendering;
 
 namespace MDPro3
 {
@@ -20,6 +21,7 @@ namespace MDPro3
         private Vector3 lockedLocalPosition;
         private Quaternion lockedLocalRotation;
         private Vector3 lockedLocalScale;
+        private readonly System.Collections.Generic.List<Material> convertedMaterials = new System.Collections.Generic.List<Material>();
 
         public int Code => mate == null ? 0 : mate.code;
 
@@ -35,6 +37,7 @@ namespace MDPro3
             }
 
             DisableNonWorldPresentationComponents();
+            ConvertModelMaterialsToWorldSpace();
             foreach (var animator in GetComponentsInChildren<Animator>(true))
             {
                 animator.applyRootMotion = false;
@@ -175,6 +178,42 @@ namespace MDPro3
             }
         }
 
+        private void ConvertModelMaterialsToWorldSpace()
+        {
+            var shader = Shader.Find(new string(new[] { (char)85, (char)110, (char)105, (char)118, (char)101, (char)114, (char)115, (char)97, (char)108, (char)32, (char)82, (char)101, (char)110, (char)100, (char)101, (char)114, (char)32, (char)80, (char)105, (char)112, (char)101, (char)108, (char)105, (char)110, (char)101, (char)47, (char)76, (char)105, (char)116 }));
+            if (shader == null)
+                return;
+            foreach (var renderer in GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer == null || renderer is ParticleSystemRenderer || renderer is TrailRenderer || renderer is LineRenderer)
+                    continue;
+                var sourceMaterials = renderer.sharedMaterials;
+                var targetMaterials = new Material[sourceMaterials.Length];
+                for (var i = 0; i < sourceMaterials.Length; i++)
+                {
+                    var source = sourceMaterials[i];
+                    if (source == null || source.shader == null || source.shader.name.StartsWith(new string(new[] { (char)85, (char)110, (char)105, (char)118, (char)101, (char)114, (char)115, (char)97, (char)108, (char)32, (char)82, (char)101, (char)110, (char)100, (char)101, (char)114, (char)32, (char)80, (char)105, (char)112, (char)101, (char)108, (char)105, (char)110, (char)101 }), System.StringComparison.Ordinal))
+                    {
+                        targetMaterials[i] = source;
+                        continue;
+                    }
+                    var target = new Material(shader);
+                    target.name = source.name + nameof(QuestMate3DProxy);
+                    target.mainTexture = source.mainTexture;
+                    target.color = source.color;
+                    if (target.HasProperty(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)77, (char)97, (char)112 })))
+                        target.SetTexture(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)77, (char)97, (char)112 }), source.mainTexture);
+                    if (target.HasProperty(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)67, (char)111, (char)108, (char)111, (char)114 })))
+                        target.SetColor(new string(new[] { (char)95, (char)66, (char)97, (char)115, (char)101, (char)67, (char)111, (char)108, (char)111, (char)114 }), source.color);
+                    if (target.HasProperty(new string(new[] { (char)95, (char)67, (char)117, (char)108, (char)108 })))
+                        target.SetFloat(new string(new[] { (char)95, (char)67, (char)117, (char)108 }), (float)CullMode.Off);
+                    targetMaterials[i] = target;
+                    convertedMaterials.Add(target);
+                }
+                renderer.sharedMaterials = targetMaterials;
+            }
+        }
+
         private void CacheVisualRootPoses()
         {
             var roots = new System.Collections.Generic.List<Transform>();
@@ -219,6 +258,14 @@ namespace MDPro3
             transform.localRotation = lockedLocalRotation;
             transform.localScale = lockedLocalScale;
             RestoreVisualRootPoses();
+        }
+
+        private void OnDestroy()
+        {
+            foreach (var material in convertedMaterials)
+                if (material != null)
+                    Destroy(material);
+            convertedMaterials.Clear();
         }
     }
 }
