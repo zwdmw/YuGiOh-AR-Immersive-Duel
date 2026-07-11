@@ -94,7 +94,15 @@ namespace MDPro3
 
     public static class DuelPresentationDirector
     {
-        public static event Action<DuelPresentationEvent> EventRaised;
+        private const int PendingEventLimit = 32;
+        private static readonly Queue<DuelPresentationEvent> pendingEvents = new Queue<DuelPresentationEvent>();
+        private static Action<DuelPresentationEvent> eventRaised;
+
+        public static event Action<DuelPresentationEvent> EventRaised
+        {
+            add => eventRaised += value;
+            remove => eventRaised -= value;
+        }
 
         public static void NotifyCardMoved(GameCard card, GPS from, GPS to, GameMessage message)
         {
@@ -416,13 +424,16 @@ namespace MDPro3
 
         private static void Raise(DuelPresentationEvent evt)
         {
-            var handler = EventRaised;
+            var handler = eventRaised;
             if (evt == null)
                 return;
 
             LogFixtureEvent(evt);
             if (handler == null)
+            {
+                EnqueuePendingEvent(evt);
                 return;
+            }
 
             foreach (Action<DuelPresentationEvent> subscriber in handler.GetInvocationList())
             {
@@ -433,6 +444,40 @@ namespace MDPro3
                 catch (Exception ex)
                 {
                     Debug.LogWarning("Duel presentation subscriber failed: " + ex.Message);
+                }
+            }
+        }
+
+        internal static void Defer(DuelPresentationEvent evt)
+        {
+            EnqueuePendingEvent(evt);
+        }
+
+        private static void EnqueuePendingEvent(DuelPresentationEvent evt)
+        {
+            if (evt == null)
+                return;
+            while (pendingEvents.Count >= PendingEventLimit)
+                pendingEvents.Dequeue();
+            pendingEvents.Enqueue(evt);
+        }
+
+        internal static void FlushPendingEvents()
+        {
+            var subscriber = eventRaised;
+            if (subscriber == null || pendingEvents.Count == 0)
+                return;
+
+            while (pendingEvents.Count > 0)
+            {
+                var pending = pendingEvents.Dequeue();
+                try
+                {
+                    subscriber(pending);
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning("Pending duel presentation event failed: " + exception.Message);
                 }
             }
         }
@@ -665,6 +710,7 @@ namespace MDPro3
                 DestroyPresenterMaterials();
             }
             EnsureRoot();
+            DuelPresentationDirector.FlushPendingEvents();
         }
 
         public void SetVisible(bool visible)
@@ -1757,11 +1803,17 @@ namespace MDPro3
         private void HandleDuelPresentationEvent(DuelPresentationEvent evt)
         {
             if (evt == null || worldAnchor == null)
+            {
+                DuelPresentationDirector.Defer(evt);
                 return;
+            }
 
             EnsureRoot();
             if (presentationRoot == null || proxyRoot == null || !proxyRoot.gameObject.activeInHierarchy)
+            {
+                DuelPresentationDirector.Defer(evt);
                 return;
+            }
 
             LogPresentationEvent(evt);
 
