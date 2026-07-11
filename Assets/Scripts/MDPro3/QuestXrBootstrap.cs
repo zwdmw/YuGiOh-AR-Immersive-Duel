@@ -336,6 +336,13 @@ namespace MDPro3
         private string questTextInputOriginalText = string.Empty;
         private float questTextInputActivatedAt;
         private bool questTextInputFallbackAttempted;
+        private TMP_InputField.ContentType questTmpOriginalContentType;
+        private TMP_InputField.CharacterValidation questTmpOriginalCharacterValidation;
+        private TouchScreenKeyboardType questTmpOriginalKeyboardType;
+        private InputField.ContentType questLegacyOriginalContentType;
+        private InputField.CharacterValidation questLegacyOriginalCharacterValidation;
+        private TouchScreenKeyboardType questLegacyOriginalKeyboardType;
+        private bool questTextInputConfigurationOverridden;
         private bool lastQuestPointerPressed;
         private bool questPointerEligibleForClick;
         private bool suppressPointerUntilReleased;
@@ -12836,6 +12843,7 @@ namespace MDPro3
 
             if (tmpInput != null)
             {
+                ConfigureQuestUnicodeTextInput(tmpInput);
                 tmpInput.shouldHideMobileInput = false;
                 tmpInput.shouldHideSoftKeyboard = false;
                 tmpInput.Select();
@@ -12844,6 +12852,7 @@ namespace MDPro3
             }
             else
             {
+                ConfigureQuestUnicodeTextInput(legacyInput);
                 legacyInput.shouldHideMobileInput = false;
                 legacyInput.Select();
                 legacyInput.ActivateInputField();
@@ -12857,6 +12866,58 @@ namespace MDPro3
                 TouchScreenKeyboard.isSupported,
                 tmpInput != null ? tmpInput.characterLimit : legacyInput.characterLimit);
             return true;
+        }
+
+        private void ConfigureQuestUnicodeTextInput(TMP_InputField field)
+        {
+            if (field == null || !IsQuestFreeTextInput(field.contentType, field.inputType, field.keyboardType))
+                return;
+
+            questTmpOriginalContentType = field.contentType;
+            questTmpOriginalCharacterValidation = field.characterValidation;
+            questTmpOriginalKeyboardType = field.keyboardType;
+            field.contentType = TMP_InputField.ContentType.Custom;
+            field.characterValidation = TMP_InputField.CharacterValidation.None;
+            field.keyboardType = TouchScreenKeyboardType.Default;
+            questTextInputConfigurationOverridden = true;
+        }
+
+        private void ConfigureQuestUnicodeTextInput(InputField field)
+        {
+            if (field == null || !IsQuestFreeTextInput(field.contentType, field.inputType, field.keyboardType))
+                return;
+
+            questLegacyOriginalContentType = field.contentType;
+            questLegacyOriginalCharacterValidation = field.characterValidation;
+            questLegacyOriginalKeyboardType = field.keyboardType;
+            field.contentType = InputField.ContentType.Custom;
+            field.characterValidation = InputField.CharacterValidation.None;
+            field.keyboardType = TouchScreenKeyboardType.Default;
+            questTextInputConfigurationOverridden = true;
+        }
+
+        private static bool IsQuestFreeTextInput(TMP_InputField.ContentType contentType, TMP_InputField.InputType inputType, TouchScreenKeyboardType keyboardType)
+        {
+            return inputType != TMP_InputField.InputType.Password
+                && keyboardType != TouchScreenKeyboardType.NumberPad
+                && keyboardType != TouchScreenKeyboardType.DecimalPad
+                && keyboardType != TouchScreenKeyboardType.PhonePad
+                && contentType != TMP_InputField.ContentType.IntegerNumber
+                && contentType != TMP_InputField.ContentType.DecimalNumber
+                && contentType != TMP_InputField.ContentType.Pin
+                && contentType != TMP_InputField.ContentType.Password;
+        }
+
+        private static bool IsQuestFreeTextInput(InputField.ContentType contentType, InputField.InputType inputType, TouchScreenKeyboardType keyboardType)
+        {
+            return inputType != InputField.InputType.Password
+                && keyboardType != TouchScreenKeyboardType.NumberPad
+                && keyboardType != TouchScreenKeyboardType.DecimalPad
+                && keyboardType != TouchScreenKeyboardType.PhonePad
+                && contentType != InputField.ContentType.IntegerNumber
+                && contentType != InputField.ContentType.DecimalNumber
+                && contentType != InputField.ContentType.Pin
+                && contentType != InputField.ContentType.Password;
         }
 
         private void UpdateQuestTextInput()
@@ -12966,6 +13027,7 @@ namespace MDPro3
                 questActiveTmpInputField?.DeactivateInputField();
                 questActiveLegacyInputField?.DeactivateInputField();
             }
+            RestoreQuestTextInputConfiguration();
             if (questFallbackKeyboard != null && questFallbackKeyboard.active)
                 questFallbackKeyboard.active = false;
             questFallbackKeyboard = null;
@@ -12973,6 +13035,26 @@ namespace MDPro3
             questActiveLegacyInputField = null;
             questTextInputOriginalText = string.Empty;
             questTextInputFallbackAttempted = false;
+        }
+
+        private void RestoreQuestTextInputConfiguration()
+        {
+            if (!questTextInputConfigurationOverridden)
+                return;
+
+            if (questActiveTmpInputField != null)
+            {
+                questActiveTmpInputField.contentType = questTmpOriginalContentType;
+                questActiveTmpInputField.characterValidation = questTmpOriginalCharacterValidation;
+                questActiveTmpInputField.keyboardType = questTmpOriginalKeyboardType;
+            }
+            if (questActiveLegacyInputField != null)
+            {
+                questActiveLegacyInputField.contentType = questLegacyOriginalContentType;
+                questActiveLegacyInputField.characterValidation = questLegacyOriginalCharacterValidation;
+                questActiveLegacyInputField.keyboardType = questLegacyOriginalKeyboardType;
+            }
+            questTextInputConfigurationOverridden = false;
         }
 
         private void ResetDirectUiPointerState()
