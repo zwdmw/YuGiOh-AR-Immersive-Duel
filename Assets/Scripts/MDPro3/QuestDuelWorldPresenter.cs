@@ -649,6 +649,7 @@ namespace MDPro3
         private const int SummonHelixSegments = 88;
         private const int SummonArcSegments = 40;
         private const float SummonSignatureBaseDuration = 0.92f;
+        private const float SummonDuplicateWindow = 0.42f;
         private const string PreferredCardBackRelativePath = "texture/duel/opponent.jpg";
         private static readonly Vector3 ChainGuidePanelLocalCenter = new Vector3(0f, 22.5f, -42f);
 
@@ -684,6 +685,7 @@ namespace MDPro3
         private readonly Dictionary<string, QuestPileProxy> pileProxies = new Dictionary<string, QuestPileProxy>();
         private readonly List<PresentationTransient> presentationTransients = new List<PresentationTransient>();
         private readonly List<Tween> pendingPresentationTweens = new List<Tween>();
+        private readonly Dictionary<string, float> recentSummonPresentations = new Dictionary<string, float>();
         private readonly List<GameCard> visibleCards = new List<GameCard>();
         private readonly List<GameCard> staleCards = new List<GameCard>();
         private readonly List<GameObject> selectionGuideObjects = new List<GameObject>();
@@ -1847,16 +1849,14 @@ namespace MDPro3
                     PlayCardPulse(evt.Card, new Color(0.30f, 0.42f, 0.95f, 0.70f), evt.Weight, 1.18f);
                     break;
                 case DuelPresentationKind.CardSummoned:
+                    if (ShouldSuppressDuplicateSummon(evt))
+                        break;
                     var summonProfile = QuestSummonPresentationProfileCatalog.Resolve(evt.SummonKind);
                     var summonColor = summonProfile.ResolvePrimaryColor(ResolveSummonColor(evt));
                     var summonPulseSize = summonProfile.PulseSize > 0f
                         ? summonProfile.PulseSize
                         : ResolveSummonPulseSize(evt.SummonKind);
-                    PlayCardPulse(evt.Card, summonColor, evt.Weight, summonPulseSize);
-                    PlaySummonSignature(evt, summonColor, summonProfile);
-                    PlaySummonPortraitRise(evt.Card, evt.Weight);
-                    PlayFloatingText(ResolveCardWorldPoint(evt.Card), GetSummonPresentationName(evt.SummonKind), summonColor, evt.Weight);
-                    SendPresentationHaptic(evt.Weight, evt.Controller, summonProfile.HapticScale);
+                    PlayStagedSummonPresentation(evt, summonColor, summonPulseSize, summonProfile);
                     LogSummonPresentationProfile(evt, summonProfile);
                     PlayQuestMateAction(evt.Controller, Mate.MateAction.Random);
                     break;
@@ -3069,6 +3069,85 @@ namespace MDPro3
 
             position.y = TableCardY;
             return position;
+        }
+
+        private bool ShouldSuppressDuplicateSummon(DuelPresentationEvent evt)
+        {
+            if (evt == null || evt.Card == null)
+                return false;
+
+            var key = string.Concat(evt.Card.GetHashCode(), evt.SummonKind);
+            var now = Time.unscaledTime;
+            if (recentSummonPresentations.TryGetValue(key, out var previous) && now - previous < SummonDuplicateWindow)
+                return true;
+            recentSummonPresentations[key] = now;
+            return false;
+        }
+
+        private void PlayStagedSummonPresentation(DuelPresentationEvent evt, Color color, float pulseSize, QuestSummonPresentationProfileData profile)
+        {
+            if (evt == null || evt.Card == null)
+                return;
+
+            var durationScale = profile == null ? 1f : profile.DurationScale;
+            var geometryScale = profile == null ? 1f : profile.GeometryScale;
+            var secondary = profile == null ? color : profile.ResolveSecondaryColor(color);
+            PlaySummonMaterialConvergence(ResolveCardWorldPoint(evt.Card), color, secondary, evt.Weight, geometryScale, 0.70f * durationScale);
+            PlaySummonSignature(evt, color, profile);
+            SendPresentationHaptic(DuelPresentationWeight.Light, evt.Controller, 0.55f);
+
+            SchedulePresentation(0.22f * durationScale, () =>
+            {
+                PlayCardPulse(evt.Card, color, evt.Weight, pulseSize);
+                PlaySummonCoreFlare(ResolveCardWorldPoint(evt.Card), secondary, evt.Weight, 0.34f * durationScale, geometryScale);
+            });
+            SchedulePresentation(0.48f * durationScale, () =>
+            {
+                PlaySummonPortraitRise(evt.Card, evt.Weight);
+                PlayFloatingText(ResolveCardWorldPoint(evt.Card), GetSummonPresentationName(evt.SummonKind), color, evt.Weight);
+                SendPresentationHaptic(evt.Weight, evt.Controller, profile == null ? 1f : profile.HapticScale);
+            });
+        }
+
+        private void PlaySummonMaterialConvergence(Vector3 center, Color primary, Color secondary, DuelPresentationWeight weight, float geometryScale, float duration)
+        {
+            if (presentationRoot == null)
+                return;
+
+            var root = new GameObject(nameof(PlaySummonMaterialConvergence));
+            SetQuestOverlayLayer(root);
+            root.transform.SetParent(presentationRoot, true);
+            var material = CreateSummonMaterial(nameof(PlaySummonMaterialConvergence), primary);
+            RegisterPresentationTransient(root, material);
+            const int count = 8;
+            var motes = new Transform[count];
+            var weightScale = ResolveWeightScale(weight);
+            var radius = 4.8f * geometryScale * weightScale;
+            for (var i = 0; i < count; i += 1)
+            {
+                var mote = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                SetQuestOverlayLayer(mote);
+                Destroy(mote.GetComponent<Collider>());
+                mote.transform.SetParent(root.transform, true);
+                QuestCardProxy.ConfigureRenderer(mote.GetComponent<MeshRenderer>(), material);
+                motes[i] = mote.transform;
+            }
+
+            DOTween.Sequence().Join(DOTween.To(() => 0f, t =>
+            {
+                var eased = Mathf.SmoothStep(0f, 1f, t);
+                for (var i = 0; i < motes.Length; i += 1)
+                {
+                    var angle = Mathf.PI * 2f * i / motes.Length + t * Mathf.PI * 1.5f;
+                    var start = center + new Vector3(Mathf.Cos(angle) * radius, 0.55f + (i % 3) * 0.72f * geometryScale, Mathf.Sin(angle) * radius);
+                    motes[i].position = Vector3.Lerp(start, center + Vector3.up * (0.75f * geometryScale), eased);
+                    motes[i].localScale = Vector3.one * Mathf.Lerp(0.22f, 0.08f, eased) * geometryScale * weightScale;
+                }
+                var current = Color.Lerp(primary, secondary, t);
+                current.a = Mathf.Lerp(primary.a, 0f, t);
+                SetMaterialColor(material, current);
+            }, 1f, Mathf.Max(0.32f, duration)).SetEase(Ease.InCubic))
+                .OnComplete(() => DestroyPresentationTransient(root, material));
         }
 
         private void PlaySummonSignature(
