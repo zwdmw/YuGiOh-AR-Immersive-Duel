@@ -1080,12 +1080,20 @@ namespace MDPro3
                 var bounds = renderer.bounds;
                 if (bounds.size.y < 1f)
                     continue;
+                var fieldRelativePosition = questDuelFieldRoot == null
+                    ? Vector3.zero
+                    : questDuelFieldRoot.InverseTransformPoint(bounds.center);
+                var cameraRelativePosition = xrCamera == null
+                    ? Vector3.zero
+                    : xrCamera.transform.InverseTransformPoint(bounds.center);
                 Debug.Log(string.Concat(
                     nameof(SkinnedMeshRenderer), (char)32, nameof(AuditQuestVisibleCharacterRenderers), (char)32,
                     nameof(renderer.name), (char)61, renderer.name, (char)32,
                     nameof(renderer.transform), (char)61, GetTransformPath(renderer.transform), (char)32,
                     nameof(bounds.center), (char)61, bounds.center.ToString(), (char)32,
                     nameof(bounds.size), (char)61, bounds.size.ToString(), (char)32,
+                    nameof(fieldRelativePosition), (char)61, fieldRelativePosition.ToString(), (char)32,
+                    nameof(cameraRelativePosition), (char)61, cameraRelativePosition.ToString(), (char)32,
                     nameof(duelWorldAnchor), (char)61, (duelWorldAnchor != null && renderer.transform.IsChildOf(duelWorldAnchor)).ToString(), (char)32,
                     nameof(xrCamera), (char)61, (xrCamera != null && renderer.transform.IsChildOf(xrCamera.transform)).ToString(), (char)32,
                     nameof(questMatePreviewWorldRoot), (char)61, (questMatePreviewWorldRoot != null && renderer.transform.IsChildOf(questMatePreviewWorldRoot)).ToString()));

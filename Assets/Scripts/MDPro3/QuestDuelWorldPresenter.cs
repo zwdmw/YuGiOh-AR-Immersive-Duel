@@ -609,8 +609,9 @@ namespace MDPro3
         private const float SelectionTargetCardBob = 0.34f;
         private const float QuestBoardScaleX = 1.38f;
         private const float QuestBoardScaleZ = 1.34f;
-        private const float QuestMateNearHeight = 13f;
-        private const float QuestMateFarHeight = 13f;
+        // Match the full-size mate viewer presentation instead of rendering mates as table props.
+        private const float QuestMateNearHeight = 30f;
+        private const float QuestMateFarHeight = 30f;
         private static readonly Vector3 QuestMateNearLocalPosition = new Vector3(27f, 0f, 3f);
         private static readonly Vector3 QuestMateFarLocalPosition = new Vector3(-27f, 0f, -8f);
         private static readonly Vector3 QuestMateLookTarget = new Vector3(0f, 4f, 0f);
