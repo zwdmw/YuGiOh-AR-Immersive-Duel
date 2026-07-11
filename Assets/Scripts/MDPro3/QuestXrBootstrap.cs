@@ -362,6 +362,7 @@ namespace MDPro3
         private float lastQuestPointerStatusLog;
         private float lastDuelWorldBoundsLog;
         private float lastDuelRendererDiagnosticLog;
+        private float lastQuestCharacterRendererAuditLog;
         private Transform optionalSceneryFilteredContainer;
         private int hiddenOptionalDuelSceneryRenderers;
         private int hiddenOptionalDuelSceneryColliders;
@@ -1030,7 +1031,34 @@ namespace MDPro3
             MaintainQuestMainMenuUiRecovery(questNativeDuelActive);
             UpdateQuestDuelActionMenuPose();
             UpdateQuestPointer();
+            AuditQuestVisibleCharacterRenderers(questDuelServantActive);
 #endif
+        }
+
+        private void AuditQuestVisibleCharacterRenderers(bool duelServantActive)
+        {
+            if (!duelServantActive || !QuestRuntimeDebugSettings.VerboseDiagnostics)
+                return;
+            if (Time.unscaledTime - lastQuestCharacterRendererAuditLog < 5f)
+                return;
+            lastQuestCharacterRendererAuditLog = Time.unscaledTime;
+            foreach (var renderer in FindObjectsByType<SkinnedMeshRenderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (renderer == null || !renderer.enabled || renderer.forceRenderingOff || !renderer.gameObject.activeInHierarchy)
+                    continue;
+                var bounds = renderer.bounds;
+                if (bounds.size.y < 1f)
+                    continue;
+                Debug.Log(string.Concat(
+                    nameof(SkinnedMeshRenderer), (char)32, nameof(AuditQuestVisibleCharacterRenderers), (char)32,
+                    nameof(renderer.name), (char)61, renderer.name, (char)32,
+                    nameof(renderer.transform), (char)61, GetTransformPath(renderer.transform), (char)32,
+                    nameof(bounds.center), (char)61, bounds.center.ToString(), (char)32,
+                    nameof(bounds.size), (char)61, bounds.size.ToString(), (char)32,
+                    nameof(duelWorldAnchor), (char)61, (duelWorldAnchor != null && renderer.transform.IsChildOf(duelWorldAnchor)).ToString(), (char)32,
+                    nameof(xrCamera), (char)61, (xrCamera != null && renderer.transform.IsChildOf(xrCamera.transform)).ToString(), (char)32,
+                    nameof(questMatePreviewWorldRoot), (char)61, (questMatePreviewWorldRoot != null && renderer.transform.IsChildOf(questMatePreviewWorldRoot)).ToString()));
+            }
         }
 
         private void ApplyQuestDuelEntryView()
