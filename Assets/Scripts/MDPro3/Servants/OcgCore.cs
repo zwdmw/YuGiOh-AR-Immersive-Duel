@@ -3447,10 +3447,7 @@ namespace MDPro3
                             se = se.Replace("_MIDDLE", "_HIGH");
                         }
 
-                        var questProceduralSummon = QuestXrBootstrap.IsQuestFastNativeDuelActive()
-                            && (card.GetData().HasType(CardType.Synchro)
-                                || card.GetData().HasType(CardType.Xyz)
-                                || card.GetData().HasType(CardType.Link));
+                        var questProceduralSummon = QuestXrBootstrap.IsQuestFastNativeDuelActive();
                         if (!string.IsNullOrEmpty(tail) && !questProceduralSummon)
                         {
                             effect = ABLoader.LoadFromFolder(tail, tail, true);
