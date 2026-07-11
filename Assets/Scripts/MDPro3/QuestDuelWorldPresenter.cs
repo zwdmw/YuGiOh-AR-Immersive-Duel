@@ -609,10 +609,10 @@ namespace MDPro3
         private const float SelectionTargetCardBob = 0.34f;
         private const float QuestBoardScaleX = 1.38f;
         private const float QuestBoardScaleZ = 1.34f;
-        private const float QuestMateNearHeight = 9.5f;
-        private const float QuestMateFarHeight = 11.5f;
-        private static readonly Vector3 QuestMateNearLocalPosition = new Vector3(21f, 0f, 14f);
-        private static readonly Vector3 QuestMateFarLocalPosition = new Vector3(-21f, 0f, -14f);
+        private const float QuestMateNearHeight = 13f;
+        private const float QuestMateFarHeight = 13f;
+        private static readonly Vector3 QuestMateNearLocalPosition = new Vector3(27f, 0f, 3f);
+        private static readonly Vector3 QuestMateFarLocalPosition = new Vector3(-27f, 0f, -8f);
         private static readonly Vector3 QuestMateLookTarget = new Vector3(0f, 4f, 0f);
         private const string QuestMateNearAnchor = nameof(QuestMateNearAnchor);
         private const string QuestMateFarAnchor = nameof(QuestMateFarAnchor);
