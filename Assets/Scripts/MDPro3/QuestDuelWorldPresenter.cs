@@ -4367,7 +4367,10 @@ namespace MDPro3
 
             if ((card.p.location & (uint)CardLocation.Overlay) > 0)
             {
-                position.y = TableCardY + 0.05f + Mathf.Clamp(card.p.position, 0, 8) * 0.025f;
+                var materialIndex = card.overlayParent == null
+                    ? Mathf.Clamp(card.p.position, 0, 12)
+                    : Mathf.Clamp(card.overlayParent.overFatherCount - 1 - card.p.position, 0, 12);
+                position.y = TableCardY - 0.09f - materialIndex * 0.035f;
                 return position;
             }
 

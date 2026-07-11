@@ -3447,7 +3447,11 @@ namespace MDPro3
                             se = se.Replace("_MIDDLE", "_HIGH");
                         }
 
-                        if (!string.IsNullOrEmpty(tail))
+                        var questProceduralSummon = QuestXrBootstrap.IsQuestFastNativeDuelActive()
+                            && (card.GetData().HasType(CardType.Synchro)
+                                || card.GetData().HasType(CardType.Xyz)
+                                || card.GetData().HasType(CardType.Link));
+                        if (!string.IsNullOrEmpty(tail) && !questProceduralSummon)
                         {
                             effect = ABLoader.LoadFromFolder(tail, tail, true);
                             CameraManager.Overlay3DReset();
@@ -5720,8 +5724,22 @@ namespace MDPro3
                             desc = forReplaceFirst.Replace(desc, displayname, 1);
                         }
 
-                        List<GameCard> oneCardToSend = new List<GameCard>() { card };
-                        ShowPopupSelectCard(desc, oneCardToSend, 1, 1, true, false);
+                        Action activateEffect = () =>
+                        {
+                            var response = new BinaryMaster();
+                            response.writer.Write(1);
+                            SendReturn(response.Get());
+                        };
+                        Action declineEffect = () =>
+                        {
+                            var response = new BinaryMaster();
+                            response.writer.Write(0);
+                            SendReturn(response.Get());
+                        };
+                        ShowPopupYesOrNo(
+                            new List<string> { displayname, desc },
+                            activateEffect,
+                            declineEffect);
                     }
                     else
                     {
