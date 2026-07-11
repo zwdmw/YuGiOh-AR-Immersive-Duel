@@ -867,7 +867,7 @@ namespace MDPro3
         public static bool PrepareQuestMatePreview(Mate mate)
         {
 #if !UNITY_EDITOR && UNITY_ANDROID
-            if (activeInstance == null || mate == null)
+            if (activeInstance == null || mate == null || IsQuestNativeDuelActive())
                 return false;
 
             activeInstance.AttachMatePreviewToWorld(mate);
@@ -973,9 +973,13 @@ namespace MDPro3
             PreSuppressQuestDuelPresentation();
             var questNativeDuelActive = IsQuestNativeDuelActive();
             if (!wasQuestNativeDuelActive && questNativeDuelActive)
+            {
+                SetQuestMatePreviewVisible(false);
                 ApplyQuestDuelEntryView();
+            }
             if (wasQuestNativeDuelActive && !questNativeDuelActive)
             {
+                SetQuestMatePreviewVisible(true);
                 questNativeDuelFrontendSuppressedUntil = Mathf.Max(
                     questNativeDuelFrontendSuppressedUntil,
                     Time.unscaledTime + QuestMainMenuUiRecoverySuppressDuration);
@@ -983,6 +987,8 @@ namespace MDPro3
                 ForceQuestMainMenuUiRecovery("duel-state-exit");
             }
             wasQuestNativeDuelActive = questNativeDuelActive;
+            if (questNativeDuelActive)
+                SetQuestMatePreviewVisible(false);
             ConfigureMdproCameras();
             MaintainQuestWorldVisibility();
             SuppressQuestDecorativeUiBackgrounds();
@@ -5261,6 +5267,14 @@ namespace MDPro3
             LayoutQuestMatePreviews();
             questMatePreviewWorldRoot.localScale = Vector3.one * previewScale;
             LogQuestPreviewAttachment("Mate", mate.transform, QuestPreviewMateTargetHeight);
+        }
+
+        private void SetQuestMatePreviewVisible(bool visible)
+        {
+            if (questMatePreviewWorldRoot == null)
+                return;
+            if (questMatePreviewWorldRoot.gameObject.activeSelf != visible)
+                questMatePreviewWorldRoot.gameObject.SetActive(visible);
         }
 
         private void DetachMatePreviewFromWorld(Mate mate)
