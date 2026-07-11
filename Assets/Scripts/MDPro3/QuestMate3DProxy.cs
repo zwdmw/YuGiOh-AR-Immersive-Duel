@@ -8,20 +8,22 @@ namespace MDPro3
     [DefaultExecutionOrder(32000)]
     public sealed class QuestMate3DProxy : MonoBehaviour
     {
-        private struct LockedTransformPose
+        private sealed class MaterialBinding
         {
-            public Transform Transform;
-            public Vector3 LocalPosition;
-            public Quaternion LocalRotation;
+            public Material Source;
+            public Material Target;
+            public string BaseTextureProperty;
+            public string NormalTextureProperty;
+            public string EmissionTextureProperty;
         }
 
         private Mate mate;
         private Transform animationRoot;
-        private LockedTransformPose[] lockedVisualRoots;
         private Vector3 lockedLocalPosition;
         private Quaternion lockedLocalRotation;
         private Vector3 lockedLocalScale;
         private readonly System.Collections.Generic.List<Material> convertedMaterials = new System.Collections.Generic.List<Material>();
+        private readonly System.Collections.Generic.List<MaterialBinding> materialBindings = new System.Collections.Generic.List<MaterialBinding>();
 
         public int Code => mate == null ? 0 : mate.code;
 
@@ -43,7 +45,6 @@ namespace MDPro3
                 animator.applyRootMotion = false;
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             }
-            CacheVisualRootPoses();
             LockPose();
         }
 
@@ -71,14 +72,8 @@ namespace MDPro3
         {
             if (mate == null)
                 return;
-
-            if (mate.type == Mate.MateType.MasterDuel)
-            {
-                PlayMasterDuelAction(action);
-                return;
-            }
-
-            PlayCrossDuelAction(action);
+            mate.parent = animationRoot;
+            mate.Play(action);
         }
 
         private void PlayMasterDuelAction(Mate.MateAction action)
@@ -156,11 +151,7 @@ namespace MDPro3
             foreach (var listener in GetComponentsInChildren<AudioListener>(true)) listener.enabled = false;
             foreach (var canvas in GetComponentsInChildren<Canvas>(true)) canvas.enabled = false;
             foreach (var collider in GetComponentsInChildren<Collider>(true)) collider.enabled = false;
-            foreach (var director in GetComponentsInChildren<PlayableDirector>(true))
-            {
-                director.Stop();
-                director.enabled = false;
-            }
+            foreach (var volume in GetComponentsInChildren<Volume>(true)) volume.enabled = false;
             foreach (var constraint in GetComponentsInChildren<ParentConstraint>(true)) constraint.constraintActive = false;
             foreach (var constraint in GetComponentsInChildren<PositionConstraint>(true)) constraint.constraintActive = false;
             foreach (var constraint in GetComponentsInChildren<RotationConstraint>(true)) constraint.constraintActive = false;
@@ -173,7 +164,9 @@ namespace MDPro3
                 var typeName = behaviour.GetType().Name;
                 if (typeName.IndexOf(new string(new[] { (char)66, (char)105, (char)108, (char)108, (char)98, (char)111, (char)97, (char)114, (char)100 }), System.StringComparison.OrdinalIgnoreCase) >= 0
                     || typeName.IndexOf(new string(new[] { (char)76, (char)111, (char)111, (char)107, (char)65, (char)116, (char)67, (char)97, (char)109, (char)101, (char)114, (char)97 }), System.StringComparison.OrdinalIgnoreCase) >= 0
-                    || typeName.IndexOf(new string(new[] { (char)70, (char)111, (char)108, (char)108, (char)111, (char)119, (char)67, (char)97, (char)109, (char)101, (char)114, (char)97 }), System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    || typeName.IndexOf(new string(new[] { (char)70, (char)111, (char)108, (char)108, (char)111, (char)119, (char)67, (char)97, (char)109, (char)101, (char)114, (char)97 }), System.StringComparison.OrdinalIgnoreCase) >= 0
+                    || typeName.IndexOf(new string(new[] { (char)67, (char)97, (char)109, (char)101, (char)114, (char)97, (char)83, (char)121, (char)110, (char)99 }), System.StringComparison.OrdinalIgnoreCase) >= 0
+                    || typeName.IndexOf(new string(new[] { (char)67, (char)105, (char)110, (char)101, (char)109, (char)97, (char)99, (char)104, (char)105, (char)110, (char)101 }), System.StringComparison.OrdinalIgnoreCase) >= 0)
                     behaviour.enabled = false;
             }
         }
@@ -221,6 +214,14 @@ namespace MDPro3
                         target.SetFloat(new string(new[] { (char)95, (char)67, (char)117, (char)108 }), (float)CullMode.Off);
                     targetMaterials[i] = target;
                     convertedMaterials.Add(target);
+                    materialBindings.Add(new MaterialBinding
+                    {
+                        Source = source,
+                        Target = target,
+                        BaseTextureProperty = baseTextureProperty,
+                        NormalTextureProperty = FindTextureProperty(source, true),
+                        EmissionTextureProperty = FindEmissionTextureProperty(source)
+                    });
                 }
                 renderer.sharedMaterials = targetMaterials;
             }
@@ -274,6 +275,20 @@ namespace MDPro3
             return hasFallback ? fallback : source.color;
         }
 
+        private static string FindEmissionTextureProperty(Material source)
+        {
+            var shader = source.shader;
+            for (var i = 0; i < shader.GetPropertyCount(); i++)
+            {
+                if (shader.GetPropertyType(i) != ShaderPropertyType.Texture)
+                    continue;
+                var name = shader.GetPropertyName(i);
+                if (source.GetTexture(name) != null && ContainsAscii(name.ToLowerInvariant(), 101, 109, 105, 115, 115))
+                    return name;
+            }
+            return null;
+        }
+
         private static bool ContainsAscii(string value, params int[] characters)
         {
             var pattern = new char[characters.Length];
@@ -299,41 +314,64 @@ namespace MDPro3
                 target.EnableKeyword(new string(new[] { (char)95, (char)78, (char)79, (char)82, (char)77, (char)65, (char)76, (char)77, (char)65, (char)80 }));
         }
 
-        private void CacheVisualRootPoses()
+        private void SyncMaterialBindings()
         {
-            var roots = new System.Collections.Generic.List<Transform>();
-            if (mate != null)
-                roots.Add(mate.transform);
-            foreach (var animator in GetComponentsInChildren<Animator>(true))
+            foreach (var binding in materialBindings)
             {
-                if (animator == null || roots.Contains(animator.transform))
+                if (binding.Source == null || binding.Target == null)
                     continue;
-                roots.Add(animator.transform);
-            }
-
-            lockedVisualRoots = new LockedTransformPose[roots.Count];
-            for (var i = 0; i < roots.Count; i++)
-            {
-                lockedVisualRoots[i] = new LockedTransformPose
-                {
-                    Transform = roots[i],
-                    LocalPosition = roots[i].localPosition,
-                    LocalRotation = roots[i].localRotation
-                };
+                var color = FindBaseColor(binding.Source);
+                binding.Target.color = color;
+                SetColor(binding.Target, 95, 66, 97, 115, 101, 67, 111, 108, 111, 114, color);
+                SyncTexture(binding.Source, binding.Target, binding.BaseTextureProperty, 95, 66, 97, 115, 101, 77, 97, 112);
+                SyncTexture(binding.Source, binding.Target, binding.NormalTextureProperty, 95, 66, 117, 109, 112, 77, 97, 112);
+                SyncTexture(binding.Source, binding.Target, binding.EmissionTextureProperty, 95, 69, 109, 105, 115, 115, 105, 111, 110, 77, 97, 112);
+                ConfigureSurface(binding.Source, binding.Target, color.a);
             }
         }
 
-        private void RestoreVisualRootPoses()
+        private static void SyncTexture(Material source, Material target, string sourceProperty, params int[] targetCharacters)
         {
-            if (lockedVisualRoots == null)
+            if (string.IsNullOrEmpty(sourceProperty))
                 return;
-            foreach (var pose in lockedVisualRoots)
-            {
-                if (pose.Transform == null)
-                    continue;
-                pose.Transform.localPosition = pose.LocalPosition;
-                pose.Transform.localRotation = pose.LocalRotation;
-            }
+            var targetProperty = BuildAscii(targetCharacters);
+            if (!target.HasProperty(targetProperty))
+                return;
+            target.SetTexture(targetProperty, source.GetTexture(sourceProperty));
+            target.SetTextureScale(targetProperty, source.GetTextureScale(sourceProperty));
+            target.SetTextureOffset(targetProperty, source.GetTextureOffset(sourceProperty));
+        }
+
+        private static void SetColor(Material target, int c0, int c1, int c2, int c3, int c4, int c5, int c6, int c7, int c8, int c9, Color value)
+        {
+            var property = BuildAscii(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9);
+            if (target.HasProperty(property))
+                target.SetColor(property, value);
+        }
+
+        private static void ConfigureSurface(Material source, Material target, float alpha)
+        {
+            var transparent = alpha < 0.995f || source.renderQueue >= (int)RenderQueue.Transparent;
+            SetFloat(target, transparent ? 1f : 0f, 95, 83, 117, 114, 102, 97, 99, 101);
+            SetFloat(target, transparent ? 0f : 1f, 95, 90, 87, 114, 105, 116, 101);
+            SetFloat(target, transparent ? (float)BlendMode.SrcAlpha : (float)BlendMode.One, 95, 83, 114, 99, 66, 108, 101, 110, 100);
+            SetFloat(target, transparent ? (float)BlendMode.OneMinusSrcAlpha : (float)BlendMode.Zero, 95, 68, 115, 116, 66, 108, 101, 110, 100);
+            target.renderQueue = transparent ? (int)RenderQueue.Transparent : (int)RenderQueue.Geometry;
+        }
+
+        private static void SetFloat(Material target, float value, params int[] characters)
+        {
+            var property = BuildAscii(characters);
+            if (target.HasProperty(property))
+                target.SetFloat(property, value);
+        }
+
+        private static string BuildAscii(params int[] characters)
+        {
+            var value = new char[characters.Length];
+            for (var i = 0; i < characters.Length; i++)
+                value[i] = (char)characters[i];
+            return new string(value);
         }
 
         private void LateUpdate()
@@ -342,7 +380,7 @@ namespace MDPro3
             transform.localPosition = lockedLocalPosition;
             transform.localRotation = lockedLocalRotation;
             transform.localScale = lockedLocalScale;
-            RestoreVisualRootPoses();
+            SyncMaterialBindings();
         }
 
         private void OnDestroy()

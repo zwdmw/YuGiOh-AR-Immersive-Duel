@@ -2071,9 +2071,14 @@ namespace MDPro3
                 mate.transform.localPosition = Vector3.zero;
                 mate.transform.localRotation = Quaternion.identity;
                 SetQuestOverlayLayer(mate.gameObject);
+                mate.parent = calibrationRoot;
                 var proxy = actorObject.AddComponent<QuestMate3DProxy>();
-                proxy.Initialize(mate, calibrationRoot);
+                mate.enabled = true;
+                mate.gameObject.SetActive(true);
                 yield return null;
+                yield return new WaitForSeconds(0.1f);
+                proxy.Initialize(mate, calibrationRoot);
+                mate.gameObject.SetActive(true);
                 proxy.PrepareForDisplay();
                 NormalizeQuestMateScale(calibrationRoot, targetHeight);
                 proxy.LockPose();
@@ -2087,7 +2092,6 @@ namespace MDPro3
                     questFarMate = proxy;
                     questFarMateCode = code;
                 }
-                mate.gameObject.SetActive(true);
                 proxy.gameObject.SetActive(true);
                 proxy.PrepareForDisplay();
                 proxy.Play(Mate.MateAction.Entry);
