@@ -22,6 +22,7 @@ namespace MDPro3
         private Vector3 lockedLocalPosition;
         private Quaternion lockedLocalRotation;
         private Vector3 lockedLocalScale;
+        private bool initialized;
         private readonly System.Collections.Generic.List<Material> convertedMaterials = new System.Collections.Generic.List<Material>();
         private readonly System.Collections.Generic.List<MaterialBinding> materialBindings = new System.Collections.Generic.List<MaterialBinding>();
 
@@ -46,6 +47,7 @@ namespace MDPro3
                 animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
             }
             LockPose();
+            initialized = true;
         }
 
         public void LockPose()
@@ -376,6 +378,8 @@ namespace MDPro3
 
         private void LateUpdate()
         {
+            if (!initialized)
+                return;
             DisableNonWorldPresentationComponents();
             transform.localPosition = lockedLocalPosition;
             transform.localRotation = lockedLocalRotation;
