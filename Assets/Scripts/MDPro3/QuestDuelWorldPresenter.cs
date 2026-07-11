@@ -1968,9 +1968,6 @@ namespace MDPro3
                 QuestMateFarLocalPosition,
                 ResolveQuestMateLocalRotation(QuestMateFarLocalPosition));
 
-            ApplyQuestMateAuthoredSlot(0, nearMateAnchor);
-            ApplyQuestMateAuthoredSlot(1, farMateAnchor);
-
             EnsureQuestDuelMate(core, 0, nearMateAnchor, QuestMateNearHeight);
             EnsureQuestDuelMate(core, 1, farMateAnchor, QuestMateFarHeight);
         }
@@ -1982,22 +1979,11 @@ namespace MDPro3
             return forward.sqrMagnitude < 0.001f ? Quaternion.identity : Quaternion.LookRotation(forward.normalized, Vector3.up);
         }
 
-        private static void ApplyQuestMateAuthoredSlot(int controller, Transform anchor)
-        {
-            if (anchor == null)
-                return;
-            if (!QuestXrBootstrap.TryGetQuestDuelMateSlotPose(controller, out var position, out var rotation))
-                return;
-            anchor.localPosition = position;
-            anchor.localRotation = rotation;
-            anchor.localScale = Vector3.one;
-        }
-
         private Transform EnsureMateAnchor(Transform anchor, string name, Vector3 localPosition, Quaternion localRotation)
         {
-            var attachmentRoot = QuestXrBootstrap.GetQuestDuelFieldAttachmentRoot();
+            var attachmentRoot = proxyRoot;
             if (attachmentRoot == null)
-                attachmentRoot = proxyRoot;
+                return anchor;
             if (anchor == null)
             {
                 var anchorObject = new GameObject(name);
