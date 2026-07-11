@@ -611,6 +611,9 @@ namespace MDPro3
         private const float QuestBoardScaleZ = 1.34f;
         private const float QuestMateNearHeight = 9.5f;
         private const float QuestMateFarHeight = 11.5f;
+        private static readonly Vector3 QuestMateNearLocalPosition = new Vector3(32f, 0f, 25f);
+        private static readonly Vector3 QuestMateFarLocalPosition = new Vector3(-32f, 0f, -25f);
+        private static readonly Vector3 QuestMateLookTarget = new Vector3(0f, 4f, 0f);
         private const string QuestMateNearAnchor = nameof(QuestMateNearAnchor);
         private const string QuestMateFarAnchor = nameof(QuestMateFarAnchor);
         private const float ProxyDiagnosticsInterval = 3f;
@@ -660,8 +663,6 @@ namespace MDPro3
         private int questFarMateCode = int.MinValue;
         private bool questNearMateLoading;
         private bool questFarMateLoading;
-        private bool nearMatePlacementLocked;
-        private bool farMatePlacementLocked;
         private Transform pileRoot;
         private Transform presentationRoot;
         private Material cardBackMaterial;
@@ -1932,14 +1933,19 @@ namespace MDPro3
 
             foreach (var mate in FindObjectsByType<Mate>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
-                if (mate == null)
+                if (mate == null || mate.GetComponent<QuestMate3DProxy>() != null)
                     continue;
+                mate.enabled = false;
                 foreach (var renderer in mate.GetComponentsInChildren<Renderer>(true))
                     renderer.forceRenderingOff = true;
                 foreach (var collider in mate.GetComponentsInChildren<Collider>(true))
                     collider.enabled = false;
                 foreach (var director in mate.GetComponentsInChildren<PlayableDirector>(true))
                     director.enabled = false;
+                foreach (var animator in mate.GetComponentsInChildren<Animator>(true))
+                    animator.enabled = false;
+                foreach (var particle in mate.GetComponentsInChildren<ParticleSystem>(true))
+                    particle.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             }
         }
 
@@ -1951,32 +1957,23 @@ namespace MDPro3
             nearMateAnchor = EnsureMateAnchor(
                 nearMateAnchor,
                 nameof(QuestMateNearAnchor),
-                Vector3.zero,
-                Quaternion.identity);
+                QuestMateNearLocalPosition,
+                ResolveQuestMateLocalRotation(QuestMateNearLocalPosition));
             farMateAnchor = EnsureMateAnchor(
                 farMateAnchor,
                 nameof(QuestMateFarAnchor),
-                Vector3.zero,
-                Quaternion.identity);
-
-            if (!nearMatePlacementLocked)
-                nearMatePlacementLocked = UpdateQuestMateAnchorFromField(core, 0, nearMateAnchor);
-            if (!farMatePlacementLocked)
-                farMatePlacementLocked = UpdateQuestMateAnchorFromField(core, 1, farMateAnchor);
+                QuestMateFarLocalPosition,
+                ResolveQuestMateLocalRotation(QuestMateFarLocalPosition));
 
             EnsureQuestDuelMate(core, 0, nearMateAnchor, QuestMateNearHeight);
             EnsureQuestDuelMate(core, 1, farMateAnchor, QuestMateFarHeight);
         }
 
-        private static bool UpdateQuestMateAnchorFromField(OcgCore core, int controller, Transform anchor)
+        private static Quaternion ResolveQuestMateLocalRotation(Vector3 localPosition)
         {
-            if (core == null || anchor == null)
-                return false;
-            var source = core.GetQuestMateSourceAnchor(controller);
-            if (!QuestXrBootstrap.TryMapMdproFieldTransform(source, out var position, out var rotation))
-                return false;
-            anchor.SetPositionAndRotation(position, rotation);
-            return true;
+            var forward = QuestMateLookTarget - localPosition;
+            forward.y = 0f;
+            return forward.sqrMagnitude < 0.001f ? Quaternion.identity : Quaternion.LookRotation(forward.normalized, Vector3.up);
         }
 
         private Transform EnsureMateAnchor(Transform anchor, string name, Vector3 localPosition, Quaternion localRotation)
@@ -1987,11 +1984,10 @@ namespace MDPro3
                 SetQuestOverlayLayer(anchorObject);
                 anchor = anchorObject.transform;
                 anchor.SetParent(proxyRoot, false);
+                anchor.localPosition = localPosition;
+                anchor.localRotation = localRotation;
+                anchor.localScale = Vector3.one;
             }
-
-            anchor.localPosition = localPosition;
-            anchor.localRotation = localRotation;
-            anchor.localScale = Vector3.one;
             return anchor;
         }
 
